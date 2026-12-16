@@ -25,6 +25,7 @@
 				Settings/Preferences.swift,
 				UI/DisplaySwapList.swift,
 				UI/FeedbackPanel.swift,
+				UI/HighlightAnimation.swift,
 				UI/PointerFeedback.swift,
 				UI/PointerMenu.swift,
 				UI/PointerSettingsView.swift,

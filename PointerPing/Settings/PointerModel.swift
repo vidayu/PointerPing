@@ -41,7 +41,7 @@ final class PointerModel: ObservableObject {
                 preferences = updated
                 storageError = nil
             } catch {
-                storageError = "光圈偏好保存失败，已保留原设置。"
+                storageError = "高亮偏好保存失败，已保留原设置。"
             }
         }
     }
@@ -52,8 +52,8 @@ final class PointerModel: ObservableObject {
         actions.perform(action, in: layout, read: read, move: move)
     }
 
-    func selectMenuAction(_ action: PointerAction) {
-        // Pausing releases the global bindings, but menu commands remain available.
+    func trigger(_ action: PointerAction) {
+        // Pausing releases global bindings, but menu commands and previews remain available.
         if recording != nil { cancelRecording() }
         onAction?(action)
     }

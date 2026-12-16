@@ -71,7 +71,7 @@ final class PointerModelTests: XCTestCase {
         model.capture(custom)
         XCTAssertNil(backend.active[old])
         XCTAssertEqual(model.shortcut(for: .goBack), custom.label)
-        let highlights = HighlightPreferences(automatic: false, color: .purple, duration: 1.2)
+        let highlights = HighlightPreferences(automatic: false, color: .purple, duration: 1.2, style: .corners)
         model.highlights = highlights
 
         backend.unavailable.insert(old)

@@ -52,7 +52,7 @@ struct PointerMenu: View {
         } else {
             label = title
         }
-        return Button { state.selectMenuAction(action) } label: {
+        return Button { state.trigger(action) } label: {
             Text(verbatim: label)
         }
         .keyboardShortcut(shortcut)

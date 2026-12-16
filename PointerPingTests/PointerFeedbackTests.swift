@@ -11,12 +11,13 @@ final class PointerFeedbackTests: XCTestCase {
     }
 
     @MainActor
-    func testDefaultRingUsesActualLandingEvenWhenAlreadyCentered() async {
+    func testDefaultHighlightUsesActualLandingEvenWhenAlreadyCentered() async {
         let settings = HighlightPreferences()
         XCTAssertTrue(settings.automatic)
         XCTAssertEqual(settings.color, .blue)
         XCTAssertEqual(settings.duration, 0.6)
-        let expected = PointerFeedback.ring(center: CGPoint(x: -120.5, y: 930), preferences: settings)
+        XCTAssertEqual(settings.style, .focusRing)
+        let expected = PointerFeedback.highlight(center: CGPoint(x: -120.5, y: 930), preferences: settings)
         for moved in [true, false] {
             let landing = PointerResult(point: CGPoint(x: -120.5, y: -30), moved: moved)
             XCTAssertEqual(feedback(.jump(2), landing, settings), expected)
@@ -29,25 +30,29 @@ final class PointerFeedbackTests: XCTestCase {
         var settings = HighlightPreferences()
         settings.automatic = false
         let result = PointerResult(point: CGPoint(x: 80, y: 100), moved: true)
-        XCTAssertEqual(feedback(.jump(1), result, settings), .none)
-        XCTAssertEqual(feedback(.goBack, result, settings), .none)
         let locate = PointerResult(point: CGPoint(x: 80, y: 100))
-        XCTAssertEqual(feedback(.locate, locate, settings),
-                       .ring(center: CGPoint(x: 80, y: 800), preferences: settings))
+        for style in HighlightStyle.allCases {
+            settings.style = style
+            XCTAssertEqual(feedback(.jump(1), result, settings), .none)
+            XCTAssertEqual(feedback(.goBack, result, settings), .none)
+            XCTAssertEqual(feedback(.locate, locate, settings),
+                           .highlight(center: CGPoint(x: 80, y: 800), preferences: settings))
+        }
     }
 
     @MainActor
-    func testEachRingKeepsThePositionColorAndDurationAtTriggerTime() async {
+    func testEachHighlightKeepsThePositionAndPreferencesAtTriggerTime() async {
         var settings = HighlightPreferences()
         settings.color = .orange
         settings.duration = 1.2
         let first = settings
-        let ring = feedback(.locate, PointerResult(point: .zero), settings)
+        let highlight = feedback(.locate, PointerResult(point: .zero), settings)
+        settings.style = .corners
         settings.color = .purple
         settings.duration = 0.4
         let next = feedback(.locate, PointerResult(point: CGPoint(x: 60, y: 40)), settings)
-        XCTAssertEqual(ring, .ring(center: CGPoint(x: 0, y: 900), preferences: first))
-        XCTAssertEqual(next, .ring(center: CGPoint(x: 60, y: 860), preferences: settings))
+        XCTAssertEqual(highlight, .highlight(center: CGPoint(x: 0, y: 900), preferences: first))
+        XCTAssertEqual(next, .highlight(center: CGPoint(x: 60, y: 860), preferences: settings))
     }
 
     @MainActor

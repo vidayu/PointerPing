@@ -13,21 +13,48 @@ enum HighlightColor: String, CaseIterable, Codable {
     }
 }
 
+enum HighlightStyle: String, Codable, CaseIterable {
+    case focusRing, corners, classic
+
+    var title: String {
+        switch self {
+        case .focusRing: "细环收拢"
+        case .corners: "四角聚焦"
+        case .classic: "经典光圈"
+        }
+    }
+}
+
 struct HighlightPreferences: Equatable, Codable {
     static let durations: [TimeInterval] = [0.4, 0.6, 1.2]
 
     var automatic = true
     var color: HighlightColor = .blue
     var duration: TimeInterval = 0.6
+    var style: HighlightStyle = .focusRing
 
     func shouldHighlight(_ action: PointerAction) -> Bool {
         automatic || action == .locate
     }
 }
 
+extension HighlightPreferences {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        automatic = try values.decode(Bool.self, forKey: .automatic)
+        color = try values.decode(HighlightColor.self, forKey: .color)
+        duration = try values.decode(TimeInterval.self, forKey: .duration)
+        // Older saves have no style. Unknown styles should also leave other preferences intact.
+        if let name = try values.decodeIfPresent(String.self, forKey: .style),
+           let knownStyle = HighlightStyle(rawValue: name) {
+            style = knownStyle
+        }
+    }
+}
+
 enum PointerFeedback: Equatable {
     case none
-    case ring(center: CGPoint, preferences: HighlightPreferences)
+    case highlight(center: CGPoint, preferences: HighlightPreferences)
     case notice(String)
 
     init(action: PointerAction, result: PointerResult, coordinates: DisplayCoordinates,
@@ -35,7 +62,7 @@ enum PointerFeedback: Equatable {
         if result.failure != nil {
             self = .notice(action.message(for: result))
         } else if let point = result.point, preferences.shouldHighlight(action) {
-            self = .ring(center: coordinates.appKitPoint(fromQuartz: point), preferences: preferences)
+            self = .highlight(center: coordinates.appKitPoint(fromQuartz: point), preferences: preferences)
         } else {
             self = .none
         }

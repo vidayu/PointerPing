@@ -7,7 +7,6 @@ class FeedbackPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     private let pulse = CALayer()
-    private let accent = CAShapeLayer()
     private let notice = NoticeView()
     private var sequence = FeedbackSequence()
     private var dismissal: Task<Void, Never>?
@@ -32,23 +31,11 @@ class FeedbackPanel: NSPanel {
         pulse.bounds = rect
         pulse.opacity = 0
         view.layer?.addSublayer(pulse)
-        let circle = CGPath(ellipseIn: rect.insetBy(dx: 6, dy: 6), transform: nil)
-        // Keep the two contrasting outlines visible on light and dark backgrounds.
-        for (layer, width, color) in [(CAShapeLayer(), 9.0, NSColor.black.withAlphaComponent(0.6)),
-                                      (CAShapeLayer(), 7.0, NSColor.white),
-                                      (accent, 5.0, NSColor.systemBlue)] {
-            layer.frame = rect
-            layer.path = circle
-            layer.fillColor = nil
-            layer.lineWidth = width
-            layer.strokeColor = color.cgColor
-            pulse.addSublayer(layer)
-        }
         view.addSubview(notice)
         notice.isHidden = true
     }
 
-    // A ring at a screen edge may be clipped. Its center must stay on the pointer.
+    // Edge clipping is fine, but the highlight must stay centered on the pointer.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
@@ -65,6 +52,7 @@ class FeedbackPanel: NSPanel {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         pulse.removeAllAnimations()
+        pulse.sublayers = nil
         notice.layer?.removeAllAnimations()
         notice.isHidden = true
         if isVisible { orderOut(nil) }
@@ -73,14 +61,14 @@ class FeedbackPanel: NSPanel {
         switch feedback {
         case .none:
             return
-        case .ring(let center, let preferences):
+        case .highlight(let center, let preferences):
             duration = preferences.duration
             let size = pulse.bounds.size
             let origin = CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2)
             setFrame(CGRect(origin: origin, size: size), display: false)
             pulse.position = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
-            accent.strokeColor = preferences.color.nsColor.cgColor
-            animateRing(duration: duration)
+            pulse.contentsScale = backingScaleFactor
+            preferences.style.animate(on: pulse, color: preferences.color.nsColor, duration: duration)
         case .notice(let text):
             let point = pointer ?? NSEvent.mouseLocation
             let screens = NSScreen.screens
@@ -106,22 +94,6 @@ class FeedbackPanel: NSPanel {
             guard let self, sequence.isCurrent(token) else { return }
             dismiss()
         }
-    }
-
-    private func animateRing(duration: TimeInterval) {
-        let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.duration = duration
-        grow.fromValue = 0.26
-        grow.toValue = 1
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.duration = duration
-        fade.fromValue = 1
-        fade.toValue = 0
-        let animation = CAAnimationGroup()
-        animation.animations = [grow, fade]
-        animation.duration = duration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        pulse.add(animation, forKey: "ping")
     }
 }
 
