@@ -13,7 +13,8 @@ final class GlobalHotKeys {
     // Queued events from a retired binding must never match its replacement.
     private static var nextID: UInt32 = 0
     private let backend: any HotKeyBackend
-    private var registered: [PointerAction: (id: UInt32, combo: KeyCombo)] = [:]
+    private typealias Binding = (id: UInt32, combo: KeyCombo)
+    private var registered: [PointerAction: Binding] = [:]
     private var pendingRemovals: Set<UInt32> = []
     private var pressed: Set<PointerAction> = []
     private var onPress: (@MainActor (PointerAction) -> Void)?
@@ -63,6 +64,49 @@ final class GlobalHotKeys {
         registered[action] = (id, combo)
         pressed.remove(action)
         return noErr
+    }
+
+    struct BatchFailure: Error {
+        let combo: KeyCombo
+        var rollbackFailures: [PointerAction: OSStatus] = [:]
+    }
+
+    // Reserve new keys before releasing any old ones. For swaps, wait until both
+    // keys are free and give each a fresh ID so queued events cannot change actions.
+    func replaceBatch(_ changes: [(action: PointerAction, combo: KeyCombo?)]) throws(BatchFailure) {
+        retryRemovals()
+        let original = registered
+        let held = Set(original.values.map(\.combo))
+        var staged: [PointerAction: Binding] = [:]
+
+        func reserve(previouslyHeld: Bool) throws(BatchFailure) {
+            for (action, combo) in changes {
+                guard let combo, held.contains(combo) == previouslyHeld else { continue }
+                let id = Self.newID()
+                guard onPress != nil, backend.register(combo, id: id) == noErr else {
+                    throw BatchFailure(combo: combo)
+                }
+                staged[action] = (id, combo)
+            }
+        }
+
+        do throws(BatchFailure) {
+            try reserve(previouslyHeld: false)
+            for (action, _) in changes {
+                if let old = original[action], !remove(action, keepOnFailure: true) {
+                    throw BatchFailure(combo: old.combo)
+                }
+            }
+            try reserve(previouslyHeld: true)
+            for (action, binding) in staged { registered[action] = binding }
+        } catch var failure {
+            for binding in staged.values { _ = retire(binding.id) }
+            for (action, old) in original where registered[action] == nil {
+                let status = replace(action, with: old.combo)
+                if status != noErr { failure.rollbackFailures[action] = status }
+            }
+            throw failure
+        }
     }
 
     // A user-initiated removal can be cancelled if Carbon refuses to release

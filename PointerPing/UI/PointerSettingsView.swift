@@ -4,6 +4,7 @@ struct PointerSettingsView: View {
     @ObservedObject var state: PointerModel
     @ObservedObject var login: LoginItem
     @State private var tab = Tab.displays
+    @State private var confirmingShortcutReset = false
 
     private enum Tab { case displays, shortcuts, general }
 
@@ -85,18 +86,38 @@ struct PointerSettingsView: View {
                 }
             }
             // Keep recording guidance and errors visible even when the list scrolls.
-            Group {
-                if let error = state.shortcutError {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                } else if state.recording != nil {
-                    Text("按下新组合键即可保存，按 Esc 取消。录制期间不会移动指针。")
-                } else {
-                    Text("点击快捷键进行录制。使用 ⌃、⌥ 或 ⌘ 与其他键组合，也可单独使用功能键。")
+            HStack(spacing: 12) {
+                Group {
+                    if let error = state.shortcutError {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    } else if state.recording != nil {
+                        Text("按下新组合键即可保存，按 Esc 取消。录制期间不会移动指针。")
+                    } else {
+                        Text("点按录制快捷键。可使用 ⌃、⌥ 或 ⌘ 组合键，也可单按功能键。")
+                    }
                 }
+                .font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+
+                Button("恢复默认快捷键…") {
+                    state.cancelRecording()
+                    confirmingShortcutReset = true
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(!state.hasCustomShortcuts)
             }
-            .font(.callout).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             .padding(.horizontal, 20).padding(.bottom, 10)
+        }
+        .alert("恢复默认快捷键？", isPresented: $confirmingShortcutReset) {
+            Button("恢复默认快捷键", role: .destructive) { _ = state.restoreDefaultShortcuts() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            if state.preferences.shortcuts.keys.contains(where: { $0.defaultCombo == nil }) {
+                Text("所有自定义快捷键将被清除，10 号及以上屏幕将恢复为「未分配」。屏幕编号和其他设置保持不变。")
+            } else {
+                Text("所有自定义快捷键将恢复为默认值。屏幕编号、跳转落点和高亮设置保持不变。")
+            }
         }
     }
 
