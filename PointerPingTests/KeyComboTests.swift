@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import XCTest
 
 final class KeyComboTests: XCTestCase {
@@ -49,5 +50,30 @@ final class KeyComboTests: XCTestCase {
         XCTAssertTrue(pad.isValid)
         XCTAssertNotEqual(pad, row)
         XCTAssertNotEqual(pad.label, row.label)
+        XCTAssertNotNil(row.menuShortcut)
+        XCTAssertNil(pad.menuShortcut)
+        XCTAssertNil(KeyCombo(keyCode: UInt16(kVK_ANSI_KeypadEnter), flags: .command).menuShortcut)
+    }
+
+    func testMenuShortcutsUseConfiguredModifiersAndNativeKeys() throws {
+        for (action, key) in zip(PointerAction.defaults, "1230`") {
+            let shortcut = try XCTUnwrap(action.defaultCombo?.menuShortcut)
+            XCTAssertEqual(shortcut.key.character, key)
+            XCTAssertEqual(shortcut.modifiers, [.control, .command])
+        }
+        let pairs: [(Int, KeyEquivalent)] = [
+            (kVK_ANSI_K, "k"), (kVK_ANSI_Slash, "/"), (kVK_LeftArrow, .leftArrow),
+            (kVK_Space, .space), (kVK_ForwardDelete, .deleteForward), (kVK_PageDown, .pageDown)
+        ]
+        for (code, key) in pairs {
+            let combo = KeyCombo(keyCode: UInt16(code), flags: [.option, .command, .shift])
+            let shortcut = try XCTUnwrap(combo.menuShortcut)
+            XCTAssertEqual(shortcut.key, key)
+            XCTAssertEqual(shortcut.modifiers, [.option, .command, .shift])
+        }
+        let f20 = try XCTUnwrap(KeyCombo(keyCode: UInt16(kVK_F20), flags: .function).menuShortcut)
+        XCTAssertEqual(f20.key.character, Character(NSEvent.SpecialKey.f20.unicodeScalar))
+        XCTAssertTrue(f20.modifiers.isEmpty)
+        XCTAssertNil(KeyCombo(keyCode: UInt16(kVK_ANSI_Q), flags: .command).menuShortcut)
     }
 }

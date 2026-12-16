@@ -56,22 +56,70 @@ final class PointerMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsPauseAndShortcutTitlesReflectCurrentBindings() async throws {
+    private func makeMenu(_ state: PointerModel) throws -> NSMenu {
         guard #available(macOS 14.4, *) else {
             throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
         }
-        let state = try makeModel(FakeHotKeyBackend())
-        state.start { _ in }
         let menu = NSHostingMenu(rootView: PointerMenu(state: state))
-        func titles() -> [String] {
-            menu.update()
-            return menu.items.map(\.title)
+        menu.update()
+        return menu
+    }
+
+    @MainActor
+    private func item(_ prefix: String, in menu: NSMenu) throws -> NSMenuItem {
+        menu.update()
+        return try XCTUnwrap(menu.items.first { $0.title.hasPrefix(prefix) },
+                             "Expected \(prefix) in \(menu.items.map(\.title))")
+    }
+
+    @MainActor
+    private func click(_ prefix: String, in menu: NSMenu) async throws {
+        let command = try item(prefix, in: menu)
+        XCTAssertTrue(command.isEnabled)
+        menu.performActionForItem(at: menu.index(of: command))
+        await Task.yield()
+    }
+
+    private func layout() -> DisplayLayout {
+        let screens = (1...3).map { number in
+            DisplaySnapshot(id: UInt32(number), uuid: UUID(), name: "Monitor \(number)",
+                            bounds: CGRect(x: (number - 1) * 800, y: 0, width: 800, height: 600),
+                            scale: 1, isBuiltIn: number == 1)
         }
-        let initial = titles()
-        XCTAssertTrue(initial.contains("设置…"))
-        XCTAssertTrue(initial.contains("暂停快捷键"))
-        XCTAssertTrue(initial.contains("退出 PointerPing"))
-        XCTAssertFalse(initial.contains("光圈（仅本次运行）"))
+        var bindings = DisplayBindings()
+        bindings.reconcile(with: screens)
+        return DisplayLayout(displays: screens, bindings: bindings, primaryHeight: 600)
+    }
+
+    @MainActor
+    func testActionMenuHasOneRowPerDisplayAndNativeShortcuts() async throws {
+        let state = try makeModel(FakeHotKeyBackend())
+        state.layout = layout()
+        state.start { _ in }
+        let menu = try makeMenu(state)
+        let entries = menu.items.filter { !$0.isSeparatorItem }
+        XCTAssertEqual(entries.map(\.title), [
+            "PointerPing", "跳到 1 号屏 · 内建显示器", "跳到 2 号屏 · Monitor 2", "跳到 3 号屏 · Monitor 3",
+            "原地定位", "返回上次位置", "设置…", "暂停快捷键", "退出 PointerPing"
+        ])
+        for (command, key) in zip(entries.dropFirst(), ["1", "2", "3", "0", "\u{60}"]) {
+            XCTAssertEqual(command.keyEquivalent, key)
+            XCTAssertEqual(command.keyEquivalentModifierMask, [.control, .command])
+        }
+        XCTAssertTrue(try item("跳到 1", in: menu).isEnabled)
+        XCTAssertFalse(try item("返回", in: menu).isEnabled)
+        XCTAssertEqual(try item("设置", in: menu).keyEquivalent, ",")
+        XCTAssertEqual(try item("退出", in: menu).keyEquivalent, "q")
+    }
+
+    @MainActor
+    func testCustomShortcutAndPauseKeepMenuClicksAvailable() async throws {
+        let backend = FakeHotKeyBackend()
+        let state = try makeModel(backend)
+        state.layout = layout()
+        var clicks: [PointerAction] = []
+        state.start { clicks.append($0) }
+        let menu = try makeMenu(state)
         state.record(.locate)
         state.captureKey(UInt16(kVK_Escape), flags: [])
         XCTAssertNil(state.recording)
@@ -82,75 +130,138 @@ final class PointerMenuTests: XCTestCase {
         XCTAssertEqual(state.shortcut(for: .locate), "⌃⌘0")
         state.record(.locate)
         state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
-        state.togglePause()
         await Task.yield()
-        let paused = titles()
-        XCTAssertTrue(paused.contains("⌥⌘P　原地定位"))
-        XCTAssertTrue(paused.contains("恢复快捷键"))
-        XCTAssertTrue(paused.contains("快捷键已暂停"))
-        XCTAssertFalse(paused.contains("暂停快捷键"))
-        state.togglePause()
-        await Task.yield()
-        XCTAssertTrue(titles().contains("暂停快捷键"))
-        XCTAssertTrue(titles().contains("快捷键已就绪 5/5"))
+        let locate = try item("原地定位", in: menu)
+        XCTAssertEqual(locate.keyEquivalent, "p")
+        XCTAssertEqual(locate.keyEquivalentModifierMask, [.option, .command])
+        try await click("暂停快捷键", in: menu)
+        XCTAssertTrue(backend.active.isEmpty)
+        XCTAssertTrue(try item("原地定位", in: menu).keyEquivalent.isEmpty)
+        XCTAssertTrue(try item("跳到 3", in: menu).keyEquivalent.isEmpty)
+        try await click("跳到 3", in: menu)
+        try await click("原地定位", in: menu)
+        XCTAssertEqual(clicks, [.jump(3), .locate])
+        try await click("恢复快捷键", in: menu)
+        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "p")
+        XCTAssertEqual(backend.active.count, 5)
     }
 
     @MainActor
-    func testSingleConflictStaysVisibleAfterAnotherAction() async throws {
+    func testFailedHotKeyCanStillBeClickedAndRecoveryClearsWarning() async throws {
         let backend = FakeHotKeyBackend()
         backend.unavailable.insert(try XCTUnwrap(PointerAction.jump(2).defaultCombo))
         let state = try makeModel(backend)
-        state.start { _ in }
-        XCTAssertEqual(state.status, "快捷键已就绪 4/5")
-        state.status = PointerAction.locate.message(for: PointerResult(point: .zero))
-        let labels = PointerAction.defaults.map { state.menuLabel(for: $0) }
-        XCTAssertEqual(labels.filter { $0.contains("注册失败") },
-                       ["⌃⌘2　跳到 2 号屏中央 · 注册失败（\(eventHotKeyExistsErr)）"])
+        state.layout = layout()
+        var clicks: [PointerAction] = []
+        state.start { clicks.append($0) }
+        let menu = try makeMenu(state)
+        let conflict = try item("跳到 2", in: menu)
+        XCTAssertTrue(conflict.title.contains("注册失败"))
+        XCTAssertTrue(conflict.title.contains("⌃⌘2"))
+        XCTAssertTrue(conflict.keyEquivalent.isEmpty)
+        XCTAssertEqual(try item("跳到 3", in: menu).keyEquivalent, "3")
+        try await click("跳到 2", in: menu)
+        XCTAssertEqual(clicks, [.jump(2)])
         backend.unavailable.removeAll()
         state.togglePause()
         state.togglePause()
-        XCTAssertEqual(state.status, "快捷键已就绪 5/5")
-        XCTAssertFalse(state.menuLabel(for: .jump(2)).contains("注册失败"))
+        await Task.yield()
+        XCTAssertFalse(try item("跳到 2", in: menu).title.contains("注册失败"))
+        XCTAssertEqual(try item("跳到 2", in: menu).keyEquivalent, "2")
     }
 
     @MainActor
     func testMenuRefreshesAfterLaunchDisconnectAndReconnect() async throws {
-        guard #available(macOS 14.4, *) else {
-            throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
-        }
         let state = try makeModel(FakeHotKeyBackend())
-        let menu = NSHostingMenu(rootView: PointerMenu(state: state))
-        func titles() -> [String] {
-            menu.update()
-            return menu.items.map(\.title)
-        }
-        XCTAssertTrue(titles().contains("正在识别显示器…"))
+        state.start { _ in }
+        let menu = try makeMenu(state)
+        XCTAssertTrue(menu.items.contains { $0.title == "正在识别显示器…" })
+        let online = layout()
+        state.layout = online
+        await Task.yield()
+        XCTAssertTrue(try item("跳到 2", in: menu).isEnabled)
+        XCTAssertFalse(menu.items.contains { $0.title == "正在识别显示器…" })
+        state.layout = DisplayLayout(displays: [online.displays[0], online.displays[2]],
+                                     bindings: online.bindings, primaryHeight: 600)
+        await Task.yield()
+        let offline = try item("跳到 2", in: menu)
+        XCTAssertEqual(offline.title, "跳到 2 号屏 · Monitor 2（离线）")
+        XCTAssertFalse(offline.isEnabled)
+        XCTAssertTrue(try item("跳到 3", in: menu).isEnabled)
+        state.layout = online
+        await Task.yield()
+        XCTAssertTrue(try item("跳到 2", in: menu).isEnabled)
+        XCTAssertFalse(try item("跳到 2", in: menu).title.contains("离线"))
+    }
 
-        let screens = (1...3).map { number in
-            DisplaySnapshot(id: UInt32(number), uuid: UUID(), name: "Monitor \(number)",
-                            bounds: CGRect(x: (number - 1) * 800, y: 0, width: 800, height: 600),
-                            scale: 1)
+    @MainActor
+    func testKeypadShortcutIsNamedWithoutClaimingNumberRow() async throws {
+        let state = try makeModel(FakeHotKeyBackend())
+        state.start { _ in }
+        let menu = try makeMenu(state)
+        state.record(.locate)
+        state.captureKey(UInt16(kVK_ANSI_Keypad0), flags: [.control, .command, .numericPad])
+        await Task.yield()
+        let command = try item("原地定位", in: menu)
+        XCTAssertTrue(command.isEnabled)
+        XCTAssertTrue(command.title.contains("⌃⌘小键盘 0"))
+        XCTAssertTrue(command.keyEquivalent.isEmpty)
+    }
+
+    @MainActor
+    func testDisplaySwapUpdatesNamesButKeepsShortcutAndCommandOnNumber() async throws {
+        let state = try makeModel(FakeHotKeyBackend())
+        let screens = layout()
+        let store = DisplayBindingStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        try store.save(screens.bindings)
+        state.layout = screens
+        var clicks: [PointerAction] = []
+        state.start { clicks.append($0) }
+        let menu = try makeMenu(state)
+        XCTAssertTrue(state.swapNumbers(1, 3))
+        await Task.yield()
+        XCTAssertEqual(try item("跳到 1 号屏 · Monitor 3", in: menu).keyEquivalent, "1")
+        XCTAssertEqual(try item("跳到 3 号屏 · 内建显示器", in: menu).keyEquivalent, "3")
+        try await click("跳到 1", in: menu)
+        XCTAssertEqual(clicks, [.jump(1)])
+    }
+
+    @MainActor
+    func testHotKeysAndMenuShareTheSameOneStepReturn() async throws {
+        let backend = FakeHotKeyBackend()
+        let state = try makeModel(backend)
+        state.layout = layout()
+        let origin = CGPoint(x: 80, y: 120)
+        var cursor = origin
+        var moves: [CGPoint] = []
+        state.start { [weak state] action in
+            _ = state?.perform(action, read: { cursor }, move: { point in
+                cursor = point
+                moves.append(point)
+                return true
+            })
         }
-        var bindings = DisplayBindings()
-        bindings.reconcile(with: screens)
-        func update(_ current: [DisplaySnapshot]) async -> [String] {
-            let layout = DisplayLayout(displays: current, bindings: bindings, primaryHeight: 600)
-            state.layout = layout
-            await Task.yield()
-            return titles()
+        let menu = try makeMenu(state)
+        func press(_ action: PointerAction) throws {
+            let key = try XCTUnwrap(action.defaultCombo)
+            let id = try XCTUnwrap(backend.active[key])
+            backend.receive?(id, true)
+            backend.receive?(id, false)
         }
 
-        state.status = "快捷键已就绪"
-        let online = await update(screens)
-        XCTAssertFalse(online.contains("正在识别显示器…"))
-        XCTAssertTrue(online.contains("快捷键已就绪"))
-        XCTAssertTrue(online.contains("2 号 · Monitor 2 · 在线 · 800 × 600"))
-
-        let offline = await update([screens[0], screens[2]])
-        XCTAssertTrue(offline.contains("2 号 · Monitor 2 · 离线"))
-        XCTAssertTrue(offline.contains("3 号 · Monitor 3 · 在线 · 800 × 600"))
-        XCTAssertFalse(offline.contains("2 号 · Monitor 2 · 在线 · 800 × 600"))
-        let restored = await update(screens)
-        XCTAssertEqual(restored, online)
+        try press(.jump(3))
+        await Task.yield()
+        XCTAssertTrue(try item("返回", in: menu).isEnabled)
+        try await click("原地定位", in: menu)
+        XCTAssertEqual(moves.count, 1)
+        try await click("返回", in: menu)
+        XCTAssertEqual(cursor, origin)
+        XCTAssertFalse(try item("返回", in: menu).isEnabled)
+        try await click("跳到 2", in: menu)
+        XCTAssertTrue(try item("返回", in: menu).isEnabled)
+        try press(.goBack)
+        await Task.yield()
+        XCTAssertEqual(moves, [CGPoint(x: 2000, y: 300), origin, CGPoint(x: 1200, y: 300), origin])
+        XCTAssertFalse(try item("返回", in: menu).isEnabled)
     }
 }

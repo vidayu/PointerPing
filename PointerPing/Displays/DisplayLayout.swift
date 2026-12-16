@@ -7,6 +7,7 @@ struct DisplaySnapshot: Equatable {
     let name: String
     let bounds: CGRect  // Quartz desktop coordinates, in logical points.
     let scale: CGFloat  // For diagnostics only.
+    var isBuiltIn = false
 
     var hasValidBounds: Bool {
         bounds.size.width > 0 && bounds.size.height > 0 &&

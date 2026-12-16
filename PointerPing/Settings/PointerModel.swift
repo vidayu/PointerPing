@@ -5,10 +5,11 @@ import Combine
 final class PointerModel: ObservableObject {
     @Published var layout: DisplayLayout?
     @Published var displayStatus = "正在识别显示器…"
-    @Published var status = "正在注册快捷键…"
+    @Published private var actions = PointerActions()
     @Published private(set) var preferences: Preferences
     @Published private(set) var registration: [PointerAction: OSStatus] = [:]
     @Published private(set) var isPaused = false
+    @Published private(set) var pauseWarning: String?
     @Published private(set) var recording: PointerAction?
     @Published private(set) var shortcutError: String?
     @Published private(set) var storageError: String?
@@ -16,7 +17,7 @@ final class PointerModel: ObservableObject {
     private let hotKeys: GlobalHotKeys
     private let store: PreferenceStore
     private let displays: DisplayBindingStore
-    private var perform: ((PointerAction) -> Void)?
+    private var onAction: ((PointerAction) -> Void)?
 
     init(defaults: UserDefaults = .standard, hotKeys: GlobalHotKeys = GlobalHotKeys()) {
         self.hotKeys = hotKeys
@@ -45,7 +46,17 @@ final class PointerModel: ObservableObject {
         }
     }
 
-    var screenRows: [String] { layout?.menuRows ?? [displayStatus] }
+    var hasReturnPoint: Bool { actions.returnPoint != nil }
+
+    func perform(_ action: PointerAction, read: () -> CGPoint, move: (CGPoint) -> Bool) -> PointerResult {
+        actions.perform(action, in: layout, read: read, move: move)
+    }
+
+    func selectMenuAction(_ action: PointerAction) {
+        // Pausing releases the global bindings, but menu commands remain available.
+        if recording != nil { cancelRecording() }
+        onAction?(action)
+    }
 
     func shortcut(for action: PointerAction) -> String {
         preferences.shortcuts[action]?.label ?? "未分配"
@@ -72,7 +83,7 @@ final class PointerModel: ObservableObject {
     }
 
     func start(onPress: @escaping (PointerAction) -> Void) {
-        perform = onPress
+        onAction = onPress
         register()
     }
 
@@ -83,11 +94,9 @@ final class PointerModel: ObservableObject {
             if recording != nil {
                 if let combo = preferences.shortcuts[action] { capture(combo) }
             } else {
-                perform?(action)
+                onAction?(action)
             }
         }
-        let count = registration.values.filter { $0 == 0 }.count
-        status = "快捷键已就绪 \(count)/\(PointerAction.defaults.count)"
     }
 
     func togglePause() {
@@ -96,8 +105,9 @@ final class PointerModel: ObservableObject {
         if isPaused {
             let released = hotKeys.stop()
             registration.removeAll()
-            status = released ? "快捷键已暂停" : "已暂停，部分按键未能释放，恢复时将重试"
+            pauseWarning = released ? nil : "部分按键未能释放，恢复时将重试"
         } else {
+            pauseWarning = nil
             register()
         }
     }
@@ -105,7 +115,7 @@ final class PointerModel: ObservableObject {
     func stop() {
         cancelRecording()
         hotKeys.stop()
-        perform = nil
+        onAction = nil
     }
 
     func resetInput() {
@@ -147,7 +157,6 @@ final class PointerModel: ObservableObject {
             }
             preferences = updated
             if !isPaused { registration[action] = 0 }
-            status = isPaused ? "快捷键已暂停" : "\(action.title) · \(combo.label)"
             storageError = nil
         } catch let error as RegistrationFailure {
             shortcutError = "系统无法注册 \(combo.label)（\(error.code)），原快捷键未变。"
