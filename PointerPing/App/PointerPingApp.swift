@@ -3,47 +3,61 @@ import OSLog
 
 @main
 struct PointerPingApp: App {
-    @NSApplicationDelegateAdaptor(ProbeController.self) private var controller
+    @NSApplicationDelegateAdaptor(AppController.self) private var controller
 
     var body: some Scene {
         MenuBarExtra("PointerPing", systemImage: "cursorarrow.rays") {
-            ProbeMenu(state: controller.menu)
+            PointerMenu(state: controller.menu)
         }
     }
 }
 
 @MainActor
-final class ProbeController: NSObject, NSApplicationDelegate {
-    let menu = ProbeMenuState()
+final class AppController: NSObject, NSApplicationDelegate {
+    let menu = PointerMenuState()
     private let store = DisplayBindingStore(defaults: .standard)
     private var refreshTask: Task<Void, Never>?
     private var lastLayout: DisplayLayout?
-    private let hotKey = TestHotKey()
-    private let probe = JumpProbe()
-    private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Probe")
+    private let hotKeys = GlobalHotKeys()
+    private var actions = PointerActions()
+    private lazy var ring = RingPanel(diameter: 160)
+    private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Actions")
     private var attempts = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
         _ = refresh()
-        let result = hotKey.start { [weak self] in self?.testJump() }
-        menu.status = result == 0 ? "快捷键已就绪" : "快捷键注册失败（\(result)）"
-        log.notice("Hotkey registration: \(result, privacy: .public)")
+        let registrations = hotKeys.start { [weak self] action in self?.handle(action) }
+        menu.showRegistration(registrations)
+        log.notice("\(self.menu.status, privacy: .public)")
+        for (action, status) in registrations where status != 0 {
+            log.error("Registration failed: \(action.shortcut, privacy: .public), \(status)")
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        hotKey.stop()
+        hotKeys.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         scheduleRefresh()
     }
 
+    @objc private func willSleep(_ notification: Notification) {
+        hotKeys.resetPressedKeys()
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
     @objc private func didWake(_ notification: Notification) {
+        hotKeys.resetPressedKeys()
         scheduleRefresh()
     }
 
@@ -92,16 +106,23 @@ final class ProbeController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func testJump() {
+    private func handle(_ action: PointerAction) {
         attempts += 1
         let inBackground = !NSApp.isActive
-        let result: String
-        if refreshTask == nil, let layout = refresh(retries: 0) {
-            result = probe.run(in: layout)
-        } else {
-            result = "屏幕布局未就绪，未移动指针"
+        // Locating needs no display bindings. A move always uses a fresh, stable layout.
+        let needsLayout = action != .locate && refreshTask == nil
+        let layout = needsLayout ? refresh(retries: 0) : nil
+        let coordinates = layout?.coordinates
+            ?? DisplayCoordinates(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
+        let result = actions.perform(action, in: layout, read: {
+            coordinates.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+        }, move: { point in
+            CGWarpMouseCursorPosition(point) == .success
+        })
+        if let point = result.point, HighlightPreferences.defaults.shouldHighlight(action) {
+            ring.flash(at: coordinates.appKitPoint(fromQuartz: point))
         }
-        menu.status = "第 \(attempts) 次 · \(result)"
+        menu.status = "第 \(attempts) 次 · \(action.shortcut) · \(action.message(for: result))"
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(self.menu.status, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
     }

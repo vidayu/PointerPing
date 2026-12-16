@@ -1,45 +1,26 @@
 import AppKit
 import QuartzCore
 
+// The phase 3 app uses the original fixed appearance. No user settings yet.
 @MainActor
-final class JumpProbe {
-    private lazy var ring = RingPanel(diameter: 160)
+struct HighlightPreferences {
+    static let defaults = HighlightPreferences()
+    var automatic = true
+    var color: NSColor = .systemBlue
+    var duration: TimeInterval = 0.6
 
-    func run(in layout: DisplayLayout) -> String {
-        let before = NSEvent.mouseLocation
-        let destination: CGPoint
-        do {
-            destination = try layout.center(of: 3)
-            _ = try layout.location(at: layout.quartzPoint(fromAppKit: before))
-        } catch DisplayLayoutError.unassigned {
-            return "尚未绑定 3 号屏"
-        } catch DisplayLayoutError.offline {
-            return "3 号屏未连接"
-        } catch DisplayLayoutError.outOfBounds {
-            return "位置超出屏幕范围"
-        } catch {
-            return "无法确认屏幕身份，请核对屏幕列表"
-        }
-        let result = CGWarpMouseCursorPosition(destination)
-        guard result == .success else { return "移动失败（\(result.rawValue)）" }
-
-        let after = NSEvent.mouseLocation
-        let center = layout.appKitPoint(fromQuartz: destination)
-        guard abs(after.x - center.x) <= 1, abs(after.y - center.y) <= 1 else {
-            return "未确认落点，请静止鼠标后重试"
-        }
-        ring.flash(at: center)
-        return before == after ? "已在 3 号屏中心" : "已到达 3 号屏中心"
+    func shouldHighlight(_ action: PointerAction) -> Bool {
+        automatic || action == .locate
     }
 }
 
-private final class RingPanel: NSPanel {
+final class RingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
     private let pulse = CALayer()
     private var dismissal: Task<Void, Never>?
-    private let duration: TimeInterval = 0.6
+    private let duration = HighlightPreferences.defaults.duration
 
     init(diameter: CGFloat) {
         let rect = CGRect(x: 0, y: 0, width: diameter, height: diameter)
@@ -61,7 +42,7 @@ private final class RingPanel: NSPanel {
         view.layer?.addSublayer(pulse)
         let circle = CGPath(ellipseIn: rect.insetBy(dx: 6, dy: 6), transform: nil)
         for (width, color) in [(9.0, NSColor.black.withAlphaComponent(0.55)),
-                               (7.0, NSColor.white), (5.0, NSColor.systemBlue)] {
+                               (7.0, NSColor.white), (5.0, HighlightPreferences.defaults.color)] {
             let stroke = CAShapeLayer()
             stroke.frame = rect
             stroke.path = circle

@@ -24,9 +24,7 @@ enum DisplayLayoutError: Error, Equatable {
     case unassigned, offline, unknownIdentity, outOfBounds
 }
 
-struct DisplayLayout: Equatable {
-    let displays: [DisplaySnapshot]
-    let bindings: DisplayBindings
+struct DisplayCoordinates {
     let primaryHeight: CGFloat
 
     func quartzPoint(fromAppKit point: CGPoint) -> CGPoint {
@@ -36,6 +34,14 @@ struct DisplayLayout: Equatable {
     func appKitPoint(fromQuartz point: CGPoint) -> CGPoint {
         CGPoint(x: point.x, y: primaryHeight - point.y)
     }
+}
+
+struct DisplayLayout: Equatable {
+    let displays: [DisplaySnapshot]
+    let bindings: DisplayBindings
+    let primaryHeight: CGFloat
+
+    var coordinates: DisplayCoordinates { DisplayCoordinates(primaryHeight: primaryHeight) }
 
     func display(for uuid: UUID) throws -> DisplaySnapshot {
         let matches = displays.filter { $0.uuid == uuid }

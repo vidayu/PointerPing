@@ -15,9 +15,11 @@
 		F13A81D09767A204BD000011 /* Exceptions for "PointerPing" folder in "PointerPingTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Actions/GlobalHotKeys.swift,
+				Actions/PointerActions.swift,
 				Displays/DisplayBindings.swift,
 				Displays/DisplayLayout.swift,
-				UI/ProbeMenu.swift,
+				UI/PointerMenu.swift,
 			);
 			target = F13A81D09767A204BD000013 /* PointerPingTests */;
 		};
