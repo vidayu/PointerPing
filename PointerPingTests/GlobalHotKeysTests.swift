@@ -49,7 +49,20 @@ final class GlobalHotKeysTests: XCTestCase {
         XCTAssertEqual(actions.compactMap { $0.defaultCombo?.label }, ["⌃⌘1", "⌃⌘2", "⌃⌘3", "⌃⌘0", "⌃⌘`"])
         let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_0, kVK_ANSI_Grave]
         XCTAssertEqual(actions.compactMap(\.defaultKeyCode), codes.map { UInt32($0) })
-        XCTAssertNil(PointerAction.jump(4).defaultKeyCode)
+    }
+
+    func testAdditionalDisplayDefaultsUseTheRemainingNumberRowKeys() throws {
+        let codes = [kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        for (number, code) in zip(4...9, codes) {
+            let combo = try XCTUnwrap(PointerAction.jump(number).defaultCombo)
+            XCTAssertEqual(combo.keyCode, UInt32(code))
+            XCTAssertEqual(combo.modifiers, UInt32(controlKey | cmdKey))
+            XCTAssertEqual(combo.label, "⌃⌘\(number)")
+            XCTAssertTrue(combo.isValid)
+        }
+        for number in [Int.min, -1, 0, 10, 11, Int.max] {
+            XCTAssertNil(PointerAction.jump(number).defaultCombo)
+        }
     }
 
     @MainActor

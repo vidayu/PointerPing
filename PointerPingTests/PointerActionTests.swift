@@ -111,6 +111,29 @@ final class PointerActionTests: XCTestCase {
         XCTAssertEqual(send(.jump(3), on: rearranged).point, CGPoint(x: 2800, y: 100))
     }
 
+    func testForgettingOfflineDisplayClearsOnlyItsReturnAndDeparturePoints() {
+        jumpDestination = .lastPosition
+        let leftPoint = cursor
+        XCTAssertTrue(send(.jump(2)).moved)
+        cursor = CGPoint(x: 145, y: 230)
+        XCTAssertTrue(send(.jump(3)).moved)
+        let remaining = [original[0], original[2]]
+        XCTAssertEqual(send(.goBack, on: remaining).failure, .offline)
+
+        actions.forgetDisplay(middle)
+        XCTAssertEqual(send(.goBack, on: remaining).failure, .noReturnPoint)
+        let reconnected = remaining + [screen(4, middle, x: 0)]
+        XCTAssertEqual(send(.jump(2), on: reconnected).point, CGPoint(x: 500, y: 400))
+        XCTAssertEqual(send(.jump(1), on: reconnected).point, leftPoint)
+    }
+
+    func testForgettingAnUnrelatedDisplayPreservesReturnPoint() {
+        let start = cursor
+        XCTAssertTrue(send(.jump(3)).moved)
+        actions.forgetDisplay(middle)
+        XCTAssertEqual(send(.goBack, on: [original[0], original[2]]).point, start)
+    }
+
     func testOutOfBoundsMemoryFallsBackToCenterOnlyForJump() {
         jumpDestination = .lastPosition
         XCTAssertTrue(send(.jump(2)).moved)

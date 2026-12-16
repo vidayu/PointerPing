@@ -60,6 +60,8 @@ final class PointerMenuTests: XCTestCase {
         guard #available(macOS 14.4, *) else {
             throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
         }
+        // Menu actions need an AppKit dispatcher even when these tests run alone.
+        _ = NSApplication.shared
         let menu = NSHostingMenu(rootView: PointerMenu(state: state))
         menu.update()
         return menu
@@ -80,8 +82,8 @@ final class PointerMenuTests: XCTestCase {
         await Task.yield()
     }
 
-    private func layout() -> DisplayLayout {
-        let screens = (1...3).map { number in
+    private func layout(count: Int = 3) -> DisplayLayout {
+        let screens = (1...count).map { number in
             DisplaySnapshot(id: UInt32(number), uuid: UUID(), name: "Monitor \(number)",
                             bounds: CGRect(x: (number - 1) * 800, y: 0, width: 800, height: 600),
                             scale: 1, isBuiltIn: number == 1)
@@ -89,6 +91,62 @@ final class PointerMenuTests: XCTestCase {
         var bindings = DisplayBindings()
         bindings.reconcile(with: screens)
         return DisplayLayout(displays: screens, bindings: bindings, primaryHeight: 600)
+    }
+
+    @MainActor
+    func testNewDisplayMenuPicksUpAutomaticAndRecordedShortcuts() async throws {
+        let state = try makeModel(FakeHotKeyBackend())
+        let online = layout(count: 4)
+        var clicks: [PointerAction] = []
+        state.start { action, _ in clicks.append(action) }
+        defer { state.stop() }
+        let menu = try makeMenu(state)
+        state.layout = online
+        await Task.yield()
+        let fourth = try item("跳到 4 号屏", in: menu)
+        XCTAssertEqual(fourth.keyEquivalent, "4")
+        XCTAssertEqual(fourth.keyEquivalentModifierMask, [.control, .command])
+        try await click("跳到 4 号屏", in: menu)
+        XCTAssertEqual(clicks, [.jump(4)])
+
+        state.layout = DisplayLayout(displays: Array(online.displays.dropLast()),
+                                     bindings: online.bindings, primaryHeight: online.primaryHeight)
+        await Task.yield()
+        XCTAssertFalse(try item("跳到 4 号屏", in: menu).isEnabled)
+        XCTAssertTrue(state.shortcutActions.contains(.jump(4)))
+        state.record(.jump(4))
+        state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
+        state.layout = online
+        await Task.yield()
+        let reconnected = try item("跳到 4 号屏", in: menu)
+        XCTAssertTrue(reconnected.isEnabled)
+        XCTAssertEqual(reconnected.keyEquivalent, "p")
+        XCTAssertEqual(reconnected.keyEquivalentModifierMask, [.option, .command])
+    }
+
+    @MainActor
+    func testUnassignedExtraDisplaysRemainClickableWithoutMenuEquivalents() async throws {
+        let backend = FakeHotKeyBackend()
+        backend.unavailable.insert(try XCTUnwrap(PointerAction.jump(4).defaultCombo))
+        let state = try makeModel(backend)
+        state.layout = layout(count: 10)
+        var clicks: [PointerAction] = []
+        state.start { action, _ in clicks.append(action) }
+        defer { state.stop() }
+        let menu = try makeMenu(state)
+        for number in [4, 10] {
+            let title = "跳到 \(number) 号屏"
+            XCTAssertEqual(state.shortcut(for: .jump(number)), "未分配")
+            XCTAssertTrue(try item(title, in: menu).keyEquivalent.isEmpty)
+            try await click(title, in: menu)
+        }
+        XCTAssertEqual(clicks, [.jump(4), .jump(10)])
+        XCTAssertEqual(try item("跳到 9 号屏", in: menu).keyEquivalent, "9")
+        state.record(.jump(10))
+        state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
+        await Task.yield()
+        XCTAssertEqual(try item("跳到 10 号屏", in: menu).keyEquivalent, "p")
+        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "0")
     }
 
     @MainActor

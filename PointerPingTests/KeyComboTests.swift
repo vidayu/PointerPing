@@ -56,7 +56,8 @@ final class KeyComboTests: XCTestCase {
     }
 
     func testMenuShortcutsUseConfiguredModifiersAndNativeKeys() throws {
-        for (action, key) in zip(PointerAction.defaults, "1230`") {
+        let actions = (1...9).map(PointerAction.jump) + [.locate, .goBack]
+        for (action, key) in zip(actions, "1234567890`") {
             let shortcut = try XCTUnwrap(action.defaultCombo?.menuShortcut)
             XCTAssertEqual(shortcut.key.character, key)
             XCTAssertEqual(shortcut.modifiers, [.control, .command])

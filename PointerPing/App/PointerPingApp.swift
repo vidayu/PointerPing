@@ -35,7 +35,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         _ = refresh()
         state.start { [weak self] action, source in self?.handle(action, from: source) }
         let count = state.registration.values.filter { $0 == 0 }.count
-        log.notice("快捷键已就绪 \(count, privacy: .public)/\(PointerAction.defaults.count, privacy: .public)")
+        let attempted = state.registration.count
+        log.notice("快捷键已就绪 \(count, privacy: .public)/\(attempted, privacy: .public)")
         for (action, status) in state.registration where status != 0 {
             log.error("Registration failed: \(action.title(for: self.state.jumpDestination), privacy: .public), \(status)")
         }
@@ -110,7 +111,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if state.layout != layout {
                 state.layout = layout
                 let slots = layout.onlineNumbers.map(String.init).joined(separator: ",")
-                log.notice("Displays: \(system.screens.count, privacy: .public), saved bindings: \(saved.entries.count, privacy: .public), online: \(slots, privacy: .public)")
+                log.notice("Displays: \(system.screens.count, privacy: .public), saved bindings: \(layout.bindings.entries.count, privacy: .public), online: \(slots, privacy: .public)")
             }
             return layout
         } catch {

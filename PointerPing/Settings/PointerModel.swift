@@ -3,10 +3,21 @@ import Combine
 
 @MainActor
 final class PointerModel: ObservableObject {
-    @Published var layout: DisplayLayout?
+    @Published var layout: DisplayLayout? {
+        didSet {
+            // A nil layout is transient during wake and display reconfiguration.
+            guard let layout else { return }
+            let available = PointerAction.shortcutActions(for: layout.bindings)
+            guard available != shortcutActions else { return }
+            shortcutActions = available
+            if let recording, !available.contains(recording) { cancelRecording() }
+            syncRegistrations()
+        }
+    }
     @Published var displayStatus = "正在识别显示器…"
     @Published private var actions = PointerActions()
     @Published private(set) var preferences: Preferences
+    @Published private(set) var shortcutActions = PointerAction.defaults
     @Published private(set) var registration: [PointerAction: OSStatus] = [:]
     @Published private(set) var isPaused = false
     @Published private(set) var pauseWarning: String?
@@ -17,12 +28,18 @@ final class PointerModel: ObservableObject {
     private let hotKeys: GlobalHotKeys
     private let store: PreferenceStore
     private let displays: DisplayBindingStore
+    private let currentScreens: @MainActor () -> [DisplaySnapshot]?
     private var onAction: ((PointerAction, ActionSource) -> Void)?
 
-    init(defaults: UserDefaults = .standard, hotKeys: GlobalHotKeys = GlobalHotKeys()) {
+    init(defaults: UserDefaults = .standard, hotKeys: GlobalHotKeys = GlobalHotKeys(),
+         currentScreens: @escaping @MainActor () -> [DisplaySnapshot]? = { SystemDisplays.read()?.screens }) {
         self.hotKeys = hotKeys
+        self.currentScreens = currentScreens
         store = PreferenceStore(defaults: defaults)
         displays = DisplayBindingStore(defaults: defaults)
+        if let saved = try? displays.load() {
+            shortcutActions = PointerAction.shortcutActions(for: saved)
+        }
         do {
             preferences = try store.load()
         } catch {
@@ -77,8 +94,24 @@ final class PointerModel: ObservableObject {
         onAction?(action, .interface)
     }
 
+    // Derive extra digit shortcuts from known numbers. Only user edits are persisted,
+    // so a conflicting default never replaces an existing shortcut or changes preferences.
+    private func candidate(for action: PointerAction) -> KeyCombo? {
+        if let saved = preferences.shortcuts[action] { return saved }
+        guard let combo = action.defaultCombo, !preferences.shortcuts.values.contains(combo) else { return nil }
+        return combo
+    }
+
+    func shortcutCombo(for action: PointerAction) -> KeyCombo? {
+        guard shortcutActions.contains(action) else { return nil }
+        if preferences.shortcuts[action] == nil, let status = registration[action], status != 0 {
+            return nil
+        }
+        return candidate(for: action)
+    }
+
     func shortcut(for action: PointerAction) -> String {
-        preferences.shortcuts[action]?.label ?? "未分配"
+        shortcutCombo(for: action)?.label ?? "未分配"
     }
 
     @discardableResult
@@ -101,20 +134,87 @@ final class PointerModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    func removeOfflineDisplay(_ entry: DisplayBindings.Entry) -> Bool {
+        // The panel can be confirmed before the system's display-change notification arrives.
+        guard let layout, layout.canRemove(entry),
+              let live = currentScreens(), let online = DisplayBindings.identities(in: live),
+              online == DisplayBindings.identities(in: layout.displays) else {
+            storageError = "屏幕状态已变化或无法确认离线，未移除屏幕。"
+            return false
+        }
+        let action = PointerAction.jump(entry.number)
+        let isExtra = !PointerAction.defaults.contains(action)
+        var bindings = layout.bindings
+        bindings.remove(entry)
+        var updated = preferences
+        if isExtra { updated.shortcuts[action] = nil }
+
+        do {
+            guard try displays.load() == layout.bindings, try store.load() == preferences else {
+                storageError = "屏幕编号或快捷键已变化，请核对后重试。"
+                return false
+            }
+            // Finish both encodes before releasing the key or writing either store.
+            func saveBindings() throws {
+                try displays.save(bindings) {
+                    if isExtra && !hotKeys.remove(action, keepOnFailure: true) {
+                        throw RemovalError.shortcutInUse
+                    }
+                }
+            }
+            if updated != preferences {
+                try store.save(updated, after: saveBindings)
+                preferences = updated
+            } else {
+                try saveBindings()
+            }
+        } catch RemovalError.shortcutInUse {
+            storageError = "暂时无法释放快捷键，已保留屏幕和快捷键。请重试。"
+            return false
+        } catch {
+            storageError = "无法保存更改，已保留屏幕和快捷键。"
+            return false
+        }
+
+        actions.forgetDisplay(entry.uuid)
+        self.layout = DisplayLayout(displays: layout.displays, bindings: bindings,
+                                    primaryHeight: layout.primaryHeight)
+        storageError = nil
+        return true
+    }
+
+    private enum RemovalError: Error { case shortcutInUse }
+
     func start(onPress: @escaping (PointerAction, ActionSource) -> Void) {
         onAction = onPress
         register()
     }
 
     private func register() {
-        registration = hotKeys.start(preferences.shortcuts) { [weak self] action in
+        var bindings: [PointerAction: KeyCombo] = [:]
+        for action in shortcutActions { bindings[action] = candidate(for: action) }
+        registration = hotKeys.start(bindings) { [weak self] action in
             guard let self, !isPaused else { return }
             // Carbon delivers an already registered combination instead of a local keyDown.
             if recording != nil {
-                if let combo = preferences.shortcuts[action] { capture(combo) }
+                if let combo = shortcutCombo(for: action) { capture(combo) }
             } else {
                 onAction?(action, .shortcut)
             }
+        }
+    }
+
+    // A display connection must not release existing keys or reset their held state.
+    private func syncRegistrations() {
+        for action in registration.keys where !shortcutActions.contains(action) {
+            hotKeys.remove(action)
+            registration[action] = nil
+        }
+        guard onAction != nil, !isPaused else { return }
+        for action in shortcutActions where registration[action] == nil {
+            guard let combo = candidate(for: action) else { continue }
+            registration[action] = hotKeys.replace(action, with: combo)
         }
     }
 
@@ -123,7 +223,8 @@ final class PointerModel: ObservableObject {
         isPaused.toggle()
         if isPaused {
             let released = hotKeys.stop()
-            registration.removeAll()
+            // A rejected automatic shortcut must stay unassigned until we retry on resume.
+            registration = registration.filter { $0.value != 0 && preferences.shortcuts[$0.key] == nil }
             pauseWarning = released ? nil : "部分按键未能释放，恢复时将重试"
         } else {
             pauseWarning = nil
@@ -144,6 +245,7 @@ final class PointerModel: ObservableObject {
     }
 
     func record(_ action: PointerAction) {
+        guard shortcutActions.contains(action) else { return }
         shortcutError = nil
         recording = action
     }
@@ -164,8 +266,8 @@ final class PointerModel: ObservableObject {
             shortcutError = "请使用 ⌃、⌥ 或 ⌘ 加其他键，或使用功能键。"
             return
         }
-        if let other = preferences.shortcuts.first(where: { $0.key != action && $0.value == combo }) {
-            shortcutError = "\(combo.label) 已用于“\(other.key.title(for: jumpDestination))”，原快捷键未变。"
+        if let other = shortcutActions.first(where: { $0 != action && shortcutCombo(for: $0) == combo }) {
+            shortcutError = "\(combo.label) 已用于“\(other.title(for: jumpDestination))”，原快捷键未变。"
             return
         }
         var updated = preferences
@@ -176,7 +278,9 @@ final class PointerModel: ObservableObject {
                 guard code == 0 else { throw RegistrationFailure(code: code) }
             }
             preferences = updated
-            if !isPaused { registration[action] = 0 }
+            registration[action] = isPaused ? nil : 0
+            // Moving a custom shortcut may have freed another display's default key.
+            syncRegistrations()
             storageError = nil
         } catch let error as RegistrationFailure {
             shortcutError = "系统无法注册 \(combo.label)（\(error.code)），原快捷键未变。"

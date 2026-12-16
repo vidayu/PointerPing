@@ -21,6 +21,7 @@
 				Displays/DisplayBindings.swift,
 				Displays/DisplayDirection.swift,
 				Displays/DisplayLayout.swift,
+				Displays/SystemDisplays.swift,
 				Settings/LoginItem.swift,
 				Settings/PointerModel.swift,
 				Settings/Preferences.swift,

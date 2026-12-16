@@ -175,8 +175,8 @@ final class PointerModelTests: XCTestCase {
     }
 
     @MainActor
-    private func setUpThreeScreens(on model: PointerModel) throws -> DisplayBindingStore {
-        let displays = (1...3).map { number in
+    private func setUpScreens(_ count: Int = 3, on model: PointerModel) throws -> DisplayBindingStore {
+        let displays = (1...count).map { number in
             DisplaySnapshot(id: UInt32(number), uuid: UUID(), name: "Monitor \(number)",
                             bounds: CGRect(x: (number - 1) * 800, y: 0, width: 800, height: 600),
                             scale: 1)
@@ -190,9 +190,174 @@ final class PointerModelTests: XCTestCase {
     }
 
     @MainActor
+    func testHotPlugRegistersOnlyNewNumbersAndKeepsHeldKeysAndOfflineBindings() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        var cursor = CGPoint(x: 100, y: 200)
+        var results: [PointerResult] = []
+        model.start { [weak model] action, source in
+            guard let model else { return }
+            results.append(model.perform(action, from: source, read: { cursor },
+                                         move: { cursor = $0; return true }))
+        }
+        defer { model.stop() }
+        let original = backend.active
+        let firstKey = try XCTUnwrap(PointerAction.jump(1).defaultCombo)
+        let first = try XCTUnwrap(original[firstKey])
+        backend.receive?(first, true)
+        backend.operations.removeAll()
+        let store = try setUpScreens(4, on: model)
+        let layout = try XCTUnwrap(model.layout)
+        let fourth = try XCTUnwrap(PointerAction.jump(4).defaultCombo)
+        XCTAssertEqual(model.shortcutActions, [.jump(1), .jump(2), .jump(3), .jump(4), .locate, .goBack])
+        XCTAssertEqual(backend.operations, [.register(fourth)])
+        XCTAssertTrue(original.allSatisfy { backend.active[$0.key] == $0.value })
+        backend.receive?(first, true)
+        XCTAssertEqual(results.count, 1)
+        backend.receive?(first, false)
+        let id = try XCTUnwrap(backend.active[fourth])
+        backend.receive?(id, true)
+        backend.receive?(id, false)
+        XCTAssertEqual(cursor, CGPoint(x: 2800, y: 300))
+        model.layout = nil
+        model.layout = DisplayLayout(displays: Array(layout.displays.prefix(3)),
+                                     bindings: layout.bindings, primaryHeight: 600)
+        XCTAssertEqual(model.shortcut(for: .jump(4)), "⌃⌘4")
+        backend.receive?(id, true)
+        backend.receive?(id, false)
+        XCTAssertEqual(results.last?.failure, .offline)
+        model.layout = layout
+        XCTAssertTrue(model.swapNumbers(1, 4))
+        XCTAssertEqual(try store.load(), model.layout?.bindings)
+        backend.receive?(id, true)
+        XCTAssertEqual(cursor, CGPoint(x: 400, y: 300))
+        XCTAssertEqual(backend.operations, [.register(fourth)])
+    }
+
+    @MainActor
+    func testExistingCustomKeyWinsAndFreeingItEnablesTheNewDisplay() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        let fourth = try XCTUnwrap(PointerAction.jump(4).defaultCombo)
+        model.start { _, _ in XCTFail("A recorded key must not jump") }
+        defer { model.stop() }
+        model.record(.goBack)
+        model.capture(fourth)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let saved = defaults.data(forKey: "PointerPing.preferences.v1")
+        let id = try XCTUnwrap(backend.active[fourth])
+        _ = try setUpScreens(4, on: model)
+        XCTAssertEqual(model.shortcut(for: .jump(4)), "未分配")
+        XCTAssertEqual(model.shortcutCombo(for: .goBack), fourth)
+        XCTAssertEqual(backend.active[fourth], id)
+        XCTAssertEqual(defaults.data(forKey: "PointerPing.preferences.v1"), saved)
+        model.record(.jump(4))
+        backend.receive?(id, true)
+        backend.receive?(id, false)
+        XCTAssertNotNil(model.shortcutError)
+        model.record(.goBack)
+        model.capture(custom)
+        let newID = try XCTUnwrap(backend.active[fourth])
+        XCTAssertNotEqual(newID, id)
+        XCTAssertEqual(model.shortcutCombo(for: .jump(4)), fourth)
+        model.record(.locate)
+        backend.receive?(newID, true)
+        XCTAssertNotNil(model.shortcutError)
+        XCTAssertEqual(model.shortcut(for: .locate), "⌃⌘0")
+    }
+
+    @MainActor
+    func testRejectedDefaultCanBeRecordedAndRestoredAlongsideATenthDisplay() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        let fourth = try XCTUnwrap(PointerAction.jump(4).defaultCombo)
+        backend.unavailable.insert(fourth)
+        _ = try setUpScreens(10, on: model)
+        model.start { _, _ in }
+        XCTAssertEqual(model.shortcut(for: .jump(4)), "未分配")
+        XCTAssertEqual(model.shortcut(for: .jump(10)), "未分配")
+        XCTAssertEqual(model.registration[.jump(4)], OSStatus(eventHotKeyExistsErr))
+        XCTAssertNil(model.registration[.jump(10)])
+        XCTAssertEqual(backend.active.count, 10)
+        model.record(.jump(4))
+        model.capture(custom)
+        model.record(.jump(4))
+        model.capture(fourth)
+        XCTAssertNotNil(model.shortcutError)
+        XCTAssertEqual(model.shortcutCombo(for: .jump(4)), custom)
+        let tenth = KeyCombo(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(optionKey | cmdKey))
+        model.record(.jump(10))
+        model.capture(tenth)
+        model.stop()
+        let restored = try makeModel(backend)
+        var actions: [PointerAction] = []
+        restored.start { action, _ in actions.append(action) }
+        defer { restored.stop() }
+        XCTAssertNil(restored.storageError)
+        XCTAssertEqual(restored.shortcutActions.count, 12)
+        XCTAssertEqual(backend.active.count, 12)
+        backend.receive?(try XCTUnwrap(backend.active[custom]), true)
+        backend.receive?(try XCTUnwrap(backend.active[tenth]), true)
+        XCTAssertEqual(actions, [.jump(4), .jump(10)])
+    }
+
+    @MainActor
+    func testRejectedDigitStaysUnassignedDuringPauseAndCanBeRetriedOrReplaced() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        let fourth = try XCTUnwrap(PointerAction.jump(4).defaultCombo)
+        let fifth = try XCTUnwrap(PointerAction.jump(5).defaultCombo)
+        backend.unavailable = [fourth, fifth]
+        _ = try setUpScreens(5, on: model)
+        model.start { _, _ in }
+        defer { model.stop() }
+        model.togglePause()
+        XCTAssertEqual(model.shortcut(for: .jump(4)), "未分配")
+        XCTAssertEqual(model.shortcut(for: .jump(5)), "未分配")
+        model.record(.jump(4))
+        model.capture(custom)
+        XCTAssertNil(model.registration[.jump(4)])
+        XCTAssertEqual(model.shortcutCombo(for: .jump(4)), custom)
+        XCTAssertTrue(backend.active.isEmpty)
+        backend.unavailable.removeAll()
+        model.togglePause()
+        XCTAssertNil(backend.active[fourth])
+        XCTAssertNotNil(backend.active[custom])
+        XCTAssertNotNil(backend.active[fifth])
+        XCTAssertEqual(model.shortcutCombo(for: .jump(5)), fifth)
+    }
+
+    @MainActor
+    func testDisplayConnectedDuringPauseDoesNotRegisterUntilResume() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        model.start { _, _ in XCTFail("Retired key must not dispatch") }
+        defer { model.stop() }
+        model.togglePause()
+        backend.operations.removeAll()
+        _ = try setUpScreens(5, on: model)
+        XCTAssertTrue(backend.operations.isEmpty)
+        XCTAssertTrue(model.registration.isEmpty)
+        model.record(.jump(5))
+        model.capture(custom)
+        XCTAssertTrue(backend.active.isEmpty)
+        model.togglePause()
+        let id = try XCTUnwrap(backend.active[custom])
+        XCTAssertEqual(model.shortcut(for: .jump(4)), "⌃⌘4")
+        XCTAssertEqual(backend.active.count, 7)
+        model.record(.jump(5))
+        _ = try setUpScreens(4, on: model)
+        XCTAssertNil(model.recording)
+        XCTAssertNil(backend.active[custom])
+        XCTAssertNil(model.registration[.jump(5)])
+        backend.receive?(id, true)
+        XCTAssertEqual(backend.active.count, 6)
+    }
+
+    @MainActor
     func testSwitchingBackToCenterClearsOnlyPerDisplayPoints() async throws {
         let model = try makeModel(FakeHotKeyBackend())
-        _ = try setUpThreeScreens(on: model)
+        _ = try setUpScreens(on: model)
         var cursor = CGPoint(x: 81, y: 145)
         func send(_ action: PointerAction) -> CGPoint? {
             model.perform(action, from: .shortcut, read: { cursor }, move: { cursor = $0; return true }).point
@@ -217,7 +382,7 @@ final class PointerModelTests: XCTestCase {
     @MainActor
     func testRelaunchKeepsDestinationAndBindingsButNoPointerPositions() async throws {
         let model = try makeModel(FakeHotKeyBackend())
-        let store = try setUpThreeScreens(on: model)
+        let store = try setUpScreens(on: model)
         let layout = try XCTUnwrap(model.layout)
         model.jumpDestination = .lastPosition
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -242,7 +407,7 @@ final class PointerModelTests: XCTestCase {
     func testSwappingFirstAndThirdPreservesMiddleScreenAndNumberedShortcuts() async throws {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
-        let store = try setUpThreeScreens(on: model)
+        let store = try setUpScreens(on: model)
         let middle = try XCTUnwrap(model.layout?.bindings.entries.first { $0.number == 2 })
         var actions: [PointerAction] = []
         model.start { action, _ in actions.append(action) }
@@ -268,7 +433,7 @@ final class PointerModelTests: XCTestCase {
     @MainActor
     func testDragInsideHostingWindowCommitsOnlyOnValidMouseUp() async throws {
         let model = try makeModel(FakeHotKeyBackend())
-        let store = try setUpThreeScreens(on: model)
+        let store = try setUpScreens(on: model)
         let before = try XCTUnwrap(model.layout)
         let rows = Form {
             Section("屏幕编号") { DisplaySwapList(state: model, layout: before) }
@@ -333,7 +498,7 @@ final class PointerModelTests: XCTestCase {
     @MainActor
     func testStaleDropCannotOverwriteBindingsChangedDuringDrag() async throws {
         let model = try makeModel(FakeHotKeyBackend())
-        let store = try setUpThreeScreens(on: model)
+        let store = try setUpScreens(on: model)
         let original = try XCTUnwrap(model.layout)
         var newer = original.bindings
         XCTAssertTrue(newer.swapNumbers(1, 2))

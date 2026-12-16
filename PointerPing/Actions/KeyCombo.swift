@@ -121,6 +121,12 @@ extension PointerAction {
         case .jump(1): UInt32(kVK_ANSI_1)
         case .jump(2): UInt32(kVK_ANSI_2)
         case .jump(3): UInt32(kVK_ANSI_3)
+        case .jump(4): UInt32(kVK_ANSI_4)
+        case .jump(5): UInt32(kVK_ANSI_5)
+        case .jump(6): UInt32(kVK_ANSI_6)
+        case .jump(7): UInt32(kVK_ANSI_7)
+        case .jump(8): UInt32(kVK_ANSI_8)
+        case .jump(9): UInt32(kVK_ANSI_9)
         case .jump: nil
         case .locate: UInt32(kVK_ANSI_0)
         case .goBack: UInt32(kVK_ANSI_Grave)

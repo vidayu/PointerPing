@@ -44,6 +44,12 @@ struct DisplayLayout: Equatable {
 
     var coordinates: DisplayCoordinates { DisplayCoordinates(primaryHeight: primaryHeight) }
 
+    func canRemove(_ entry: DisplayBindings.Entry) -> Bool {
+        guard bindings.entries.contains(entry),
+              let online = DisplayBindings.identities(in: displays) else { return false }
+        return !online.contains(entry.uuid)
+    }
+
     func display(for uuid: UUID) throws -> DisplaySnapshot {
         let matches = displays.filter { $0.uuid == uuid }
         guard let screen = matches.first else { throw DisplayLayoutError.offline }
