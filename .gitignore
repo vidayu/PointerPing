@@ -1,17 +1,37 @@
+# macOS Finder metadata
+.DS_Store
+._*
+
 # Xcode
 #
 # gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore
 
 ## User settings
 xcuserdata/
+*.xcuserstate
+
+## Local builds and test results
+/build/
+/DerivedData/
+*.xcresult/
 
 ## Obj-C/Swift specific
 *.hmap
 
 ## App packaging
+*.app/
+*.xcarchive/
+*.dmg
+*.pkg
 *.ipa
 *.dSYM.zip
 *.dSYM
+
+## Local signing credentials and provisioning profiles
+*.p12
+*.p8
+*.provisionprofile
+*.mobileprovision
 
 ## Playgrounds
 timeline.xctimeline
