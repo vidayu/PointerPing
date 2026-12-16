@@ -22,7 +22,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     let login = LoginItem()
     private let store = DisplayBindingStore(defaults: .standard)
     private var refreshTask: Task<Void, Never>?
-    private lazy var feedbackPanel = FeedbackPanel()
+    private let feedbackPresenter = FeedbackPresenter()
     private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Actions")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,7 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
-        feedbackPanel.dismiss()
+        feedbackPresenter.reset()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         state.stop()
     }
@@ -57,12 +57,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        feedbackPanel.dismiss()
+        feedbackPresenter.reset()
         scheduleRefresh()
     }
 
     @objc private func willSleep(_ notification: Notification) {
-        feedbackPanel.dismiss()
+        feedbackPresenter.reset()
         state.resetInput()
         refreshTask?.cancel()
         refreshTask = nil
@@ -143,7 +143,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         } else {
             hints = []
         }
-        feedbackPanel.present(feedback, pointer: lastRead, directions: hints)
+        feedbackPresenter.present(feedback, pointer: lastRead, directions: hints)
         let message = action.message(for: result, jumpDestination: state.jumpDestination)
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
