@@ -14,6 +14,34 @@ final class PreferenceStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLegacyOrUnknownJumpDestinationPreservesShortcutsAndHighlights() throws {
+        let store = try makeStore()
+        XCTAssertEqual(try store.load().jumpDestination, .center)
+        var expected = Preferences()
+        expected.shortcuts[.locate] = KeyCombo(keyCode: 0, flags: [.option, .command])
+        expected.highlights = HighlightPreferences(automatic: false, color: .purple, duration: 1.2, style: .corners)
+        let encoded = try JSONEncoder().encode(expected)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let destinations: [Any?] = [nil, NSNull(), "", "futureDestination", 42]
+        for destination in destinations {
+            fields["jumpDestination"] = destination
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            store.defaults.set(data, forKey: key)
+            XCTAssertEqual(try store.load(), expected)
+            XCTAssertEqual(store.defaults.data(forKey: key), data)
+        }
+    }
+
+    func testEachJumpDestinationRoundTrips() throws {
+        let store = try makeStore()
+        for destination in JumpDestination.allCases {
+            var preferences = Preferences()
+            preferences.jumpDestination = destination
+            try store.save(preferences)
+            XCTAssertEqual(try makeStore().load(), preferences)
+        }
+    }
+
     func testMissingOrUnknownStylePreservesExistingPreferences() throws {
         let store = try makeStore()
         XCTAssertEqual(try store.load().highlights.style, .focusRing)

@@ -22,7 +22,7 @@ struct PointerSettingsView: View {
                     .foregroundStyle(.orange).font(.callout).padding(.bottom, 12)
             }
         }
-        .frame(width: 540, height: 400)
+        .frame(width: 540, height: tab == .general ? 500 : 400)
         .formStyle(.grouped)
         .background(ShortcutCapture(state: state))
         .onChange(of: tab) { _, _ in state.cancelRecording() }
@@ -60,8 +60,9 @@ struct PointerSettingsView: View {
             Section {
                 ForEach(PointerAction.defaults, id: \.self) { action in
                     let recording = state.recording == action
+                    let title = action.title(for: state.jumpDestination)
                     HStack {
-                        Text(action.title)
+                        Text(title)
                         Spacer()
                         if let code = state.registration[action], code != 0 {
                             Label("注册失败", systemImage: "exclamationmark.triangle.fill")
@@ -76,7 +77,7 @@ struct PointerSettingsView: View {
                                 .foregroundStyle(recording ? Color.accentColor : Color.primary)
                         }
                         .buttonStyle(.bordered)
-                        .accessibilityLabel("\(action.title)，\(recording ? "取消录制" : "录制快捷键")")
+                        .accessibilityLabel("\(title)，\(recording ? "取消录制" : "录制快捷键")")
                     }
                 }
             } header: {
@@ -95,6 +96,17 @@ struct PointerSettingsView: View {
 
     private var general: some View {
         Form {
+            Section {
+                Picker("跳转落点", selection: $state.jumpDestination) {
+                    Text("屏幕中心").tag(JumpDestination.center)
+                    Text("上次离开的位置").tag(JumpDestination.lastPosition)
+                }
+                .pickerStyle(.segmented)
+            } footer: {
+                Text(state.jumpDestination == .lastPosition
+                     ? "只记住用快捷键跳离时的位置。退出应用或切回居中后清空。"
+                     : "选择「上次离开的位置」后，用快捷键跳屏会记住各屏的指针位置。")
+            }
             Section {
                 Toggle("跳屏和返回时自动高亮", isOn: $state.highlights.automatic)
                 LabeledContent("定位效果") {

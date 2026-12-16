@@ -61,15 +61,16 @@ struct PointerMenu: View {
 }
 
 extension PointerAction {
-    var title: String {
+    func title(for jumpDestination: JumpDestination) -> String {
         switch self {
-        case .jump(let number): "跳到 \(number) 号屏中央"
+        case .jump(let number):
+            jumpDestination == .center ? "跳到 \(number) 号屏中央" : "跳到 \(number) 号屏"
         case .locate: "原地定位"
         case .goBack: "返回上次跳转起点"
         }
     }
 
-    func message(for result: PointerResult) -> String {
+    func message(for result: PointerResult, jumpDestination: JumpDestination = .center) -> String {
         if let error = result.failure {
             switch error {
             case .noReturnPoint: return "暂无可返回的位置"
@@ -84,7 +85,8 @@ extension PointerAction {
         }
         switch self {
         case .jump(let number):
-            return result.moved ? "已到达 \(number) 号屏中心" : "已在 \(number) 号屏中心"
+            let place = jumpDestination == .center ? "\(number) 号屏中心" : "\(number) 号屏"
+            return result.moved ? "已到达 \(place)" : "已在 \(place)"
         case .locate: return "已在原地高亮指针"
         case .goBack: return "已返回上次跳转起点"
         }

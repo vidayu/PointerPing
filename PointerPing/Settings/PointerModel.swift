@@ -1,14 +1,6 @@
 import AppKit
 import Combine
 
-enum ActionSource {
-    case shortcut, interface
-
-    func showsDirections(for action: PointerAction) -> Bool {
-        self == .shortcut && action == .locate
-    }
-}
-
 @MainActor
 final class PointerModel: ObservableObject {
     @Published var layout: DisplayLayout?
@@ -44,20 +36,39 @@ final class PointerModel: ObservableObject {
         set {
             var updated = preferences
             updated.highlights = newValue
-            do {
-                try store.save(updated)
-                preferences = updated
-                storageError = nil
-            } catch {
-                storageError = "高亮偏好保存失败，已保留原设置。"
+            save(updated, failure: "高亮偏好保存失败，已保留原设置。")
+        }
+    }
+
+    var jumpDestination: JumpDestination {
+        get { preferences.jumpDestination }
+        set {
+            guard newValue != preferences.jumpDestination else { return }
+            var updated = preferences
+            updated.jumpDestination = newValue
+            save(updated, failure: "跳转落点保存失败，已保留原设置。")
+        }
+    }
+
+    private func save(_ updated: Preferences, failure: String) {
+        do {
+            try store.save(updated)
+            if preferences.jumpDestination != updated.jumpDestination && updated.jumpDestination == .center {
+                actions.clearDisplayMemory()
             }
+            preferences = updated
+            storageError = nil
+        } catch {
+            storageError = failure
         }
     }
 
     var hasReturnPoint: Bool { actions.returnPoint != nil }
 
-    func perform(_ action: PointerAction, read: () -> CGPoint, move: (CGPoint) -> Bool) -> PointerResult {
-        actions.perform(action, in: layout, read: read, move: move)
+    func perform(_ action: PointerAction, from source: ActionSource,
+                 read: () -> CGPoint, move: (CGPoint) -> Bool) -> PointerResult {
+        actions.perform(action, in: layout, source: source, jumpDestination: jumpDestination,
+                        read: read, move: move)
     }
 
     func trigger(_ action: PointerAction) {
@@ -124,6 +135,7 @@ final class PointerModel: ObservableObject {
         cancelRecording()
         hotKeys.stop()
         onAction = nil
+        actions = PointerActions()
     }
 
     func resetInput() {
@@ -153,7 +165,7 @@ final class PointerModel: ObservableObject {
             return
         }
         if let other = preferences.shortcuts.first(where: { $0.key != action && $0.value == combo }) {
-            shortcutError = "\(combo.label) 已用于“\(other.key.title)”，原快捷键未变。"
+            shortcutError = "\(combo.label) 已用于“\(other.key.title(for: jumpDestination))”，原快捷键未变。"
             return
         }
         var updated = preferences
