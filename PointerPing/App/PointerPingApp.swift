@@ -33,7 +33,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
         _ = refresh()
-        state.start { [weak self] action in self?.handle(action) }
+        state.start { [weak self] action, source in self?.handle(action, from: source) }
         let count = state.registration.values.filter { $0 == 0 }.count
         log.notice("快捷键已就绪 \(count, privacy: .public)/\(PointerAction.defaults.count, privacy: .public)")
         for (action, status) in state.registration where status != 0 {
@@ -121,7 +121,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func handle(_ action: PointerAction) {
+    private func handle(_ action: PointerAction, from source: ActionSource) {
         let inBackground = !NSApp.isActive
         // The layout can change while the menu is open or before a deferred wake refresh.
         if action != .locate { _ = refresh(retries: 0) }
@@ -137,7 +137,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         })
         let feedback = PointerFeedback(action: action, result: result, coordinates: coordinates,
                                        preferences: state.highlights)
-        feedbackPanel.present(feedback, pointer: lastRead)
+        let hints: [DirectionHint]
+        if source.showsDirections(for: action), case .highlight(let center, _) = feedback {
+            hints = DirectionHint.current(at: center)
+        } else {
+            hints = []
+        }
+        feedbackPanel.present(feedback, pointer: lastRead, directions: hints)
         let message = action.message(for: result)
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")

@@ -1,6 +1,14 @@
 import AppKit
 import Combine
 
+enum ActionSource {
+    case shortcut, interface
+
+    func showsDirections(for action: PointerAction) -> Bool {
+        self == .shortcut && action == .locate
+    }
+}
+
 @MainActor
 final class PointerModel: ObservableObject {
     @Published var layout: DisplayLayout?
@@ -17,7 +25,7 @@ final class PointerModel: ObservableObject {
     private let hotKeys: GlobalHotKeys
     private let store: PreferenceStore
     private let displays: DisplayBindingStore
-    private var onAction: ((PointerAction) -> Void)?
+    private var onAction: ((PointerAction, ActionSource) -> Void)?
 
     init(defaults: UserDefaults = .standard, hotKeys: GlobalHotKeys = GlobalHotKeys()) {
         self.hotKeys = hotKeys
@@ -55,7 +63,7 @@ final class PointerModel: ObservableObject {
     func trigger(_ action: PointerAction) {
         // Pausing releases global bindings, but menu commands and previews remain available.
         if recording != nil { cancelRecording() }
-        onAction?(action)
+        onAction?(action, .interface)
     }
 
     func shortcut(for action: PointerAction) -> String {
@@ -82,7 +90,7 @@ final class PointerModel: ObservableObject {
         }
     }
 
-    func start(onPress: @escaping (PointerAction) -> Void) {
+    func start(onPress: @escaping (PointerAction, ActionSource) -> Void) {
         onAction = onPress
         register()
     }
@@ -94,7 +102,7 @@ final class PointerModel: ObservableObject {
             if recording != nil {
                 if let combo = preferences.shortcuts[action] { capture(combo) }
             } else {
-                onAction?(action)
+                onAction?(action, .shortcut)
             }
         }
     }
