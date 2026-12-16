@@ -184,16 +184,22 @@ struct PointerSettingsView: View {
                 LabeledContent("高亮颜色") {
                     HighlightColorOptions(selection: $state.highlights.color)
                 }
-                Picker("持续时间", selection: $state.highlights.duration) {
-                    ForEach(HighlightPreferences.durations, id: \.self) { duration in
-                        Text(verbatim: "\(duration) 秒").tag(duration)
+                Picker("提示时长", selection: $state.highlights.duration) {
+                    ForEach(HighlightPace.allCases, id: \.self) { pace in
+                        Text(pace.title).tag(pace.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
             } header: {
                 Text("指针高亮")
             } footer: {
-                Text("关闭自动高亮后，按 \(state.shortcut(for: .locate)) 仍能原地定位。")
+                let landing = state.highlights.timing(for: .landing).duration
+                let locate = state.highlights.timing(for: .locate).duration
+                if state.highlights.automatic {
+                    Text("跳屏与返回 \(landing, specifier: "%.1f") 秒，原地定位与预览 \(locate, specifier: "%.1f") 秒。")
+                } else {
+                    Text("按 \(state.shortcut(for: .locate)) 仍能原地定位。定位与预览 \(locate, specifier: "%.1f") 秒。")
+                }
             }
             Section {
                 Toggle("登录时启动 PointerPing", isOn: Binding(

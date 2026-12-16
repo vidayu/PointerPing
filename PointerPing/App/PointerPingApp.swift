@@ -139,7 +139,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let feedback = PointerFeedback(action: action, result: result, coordinates: coordinates,
                                        preferences: state.highlights)
         let hints: [DirectionHint]
-        if source.showsDirections(for: action), case .highlight(let center, _) = feedback {
+        if source.showsDirections(for: action), case .highlight(let center, _, .locate) = feedback {
             hints = DirectionHint.current(at: center)
         } else {
             hints = []
