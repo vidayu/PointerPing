@@ -106,6 +106,10 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 ./scripts/build-dmg.sh 0.2.0-beta.1
 ```
 
+打包时，Xcode 在签名前移除调试符号，单独生成的 `.dSYM` 留在本地。脚本使用系统 Python 3 检查待打包文件、DMG 和解压后的磁盘映像。检测到用户目录、临时目录、构建路径或误带的调试文件，或者检查无法完成时，脚本会停止，不输出安装包和校验文件。
+
+可单独运行 `/usr/bin/python3 scripts/test-dmg-privacy.py` 验证隐私检查规则。
+
 ## 许可证
 
 [MIT License](./LICENSE) © 2026 vidayu
