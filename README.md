@@ -4,23 +4,23 @@
 
 PointerPing 是一款 macOS 菜单栏工具。用快捷键高亮鼠标指针、跳到指定屏幕，或回到跳转前的位置。跳屏时键盘焦点留在原窗口，你可以继续打字。
 
-**[下载 v0.1.0 Beta 1](https://github.com/vidayu/PointerPing/releases/tag/v0.1.0-beta.1)** · macOS 14 及以上 · Apple Silicon 已实测，Intel 版本已编译、尚未实机验证。
+**[下载 v0.2.0 Beta 1](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.1)** · macOS 14 及以上 · Apple Silicon 已实测，Intel 版本已编译、尚未实机验证。
 
 ## 安装
 
 > 此测试版使用本地签名（ad hoc），未经 Apple 公证。macOS 可能阻止首次打开。请先确认下载来源可信、文件完整，并了解风险，再按 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445) 操作。也可以[从源码构建](#从源码构建)。
 
-1. 在发布页的 **Assets** 下下载 `PointerPing-0.1.0-beta.1.dmg`。若已在运行 PointerPing，请先从菜单栏退出，避免快捷键冲突。
+1. 在发布页的 **Assets** 下下载 `PointerPing-0.2.0-beta.1.dmg`。若已在运行 PointerPing，请先从菜单栏退出，避免快捷键冲突。
 2. 打开 DMG，将 **PointerPing** 拖入 **Applications（应用程序）**，然后推出磁盘映像。
 3. 从「应用程序」启动 PointerPing，点击菜单栏的指针图标即可操作。按 <kbd>⌃⌘0</kbd> 试试原地定位，单屏也能用。
 
 <details>
 <summary>可选 · 校验下载文件</summary>
 
-从同一发布页下载 `PointerPing-0.1.0-beta.1.dmg.sha256`。将两个文件保存在同一目录，在该目录的终端中运行以下命令。若校验失败，请勿安装。
+从同一发布页下载 `PointerPing-0.2.0-beta.1.dmg.sha256`。将两个文件保存在同一目录，在该目录的终端中运行以下命令。若校验失败，请勿安装。
 
 ```sh
-shasum -a 256 -c PointerPing-0.1.0-beta.1.dmg.sha256
+shasum -a 256 -c PointerPing-0.2.0-beta.1.dmg.sha256
 ```
 
 </details>
@@ -37,9 +37,9 @@ shasum -a 256 -c PointerPing-0.1.0-beta.1.dmg.sha256
 
 也可以直接点击菜单项执行这些操作。离线屏幕会置灰。若系统拒绝注册某个快捷键，菜单会标出对应的动作，其他已注册的快捷键仍然可用。
 
-**跨屏方向指引（源码版，Beta 1 暂未包含）**　按一下原地定位快捷键，指针所在屏会高亮，其他扩展屏会短暂显示指向它的箭头。箭头跟随屏幕的实际排列，与高亮同时消失。菜单定位和设置预览只显示高亮。
+**跨屏方向指引**　按一下原地定位快捷键，指针所在屏会高亮，其他扩展屏按实际排列显示指向它的箭头。例如，三屏横排且指针在中屏时，左屏显示 →，右屏显示 ←。箭头与高亮同时消失。菜单定位和设置预览只显示高亮。
 
-## 每屏位置记忆（源码版，Beta 1 暂未包含）
+## 每屏位置记忆
 
 在 **设置 → 通用 → 跳转落点** 选择 **上次离开的位置**。例如，在左屏写代码时按 <kbd>⌃⌘3</kbd> 去右屏看文档，再从右屏按 <kbd>⌃⌘1</kbd>，指针会回到左屏刚才的位置。下次按 <kbd>⌃⌘3</kbd>，就能回到右屏上次离开的地方。
 
@@ -65,7 +65,7 @@ shasum -a 256 -c PointerPing-0.1.0-beta.1.dmg.sha256
 
 - **屏幕** 首次按屏幕左边界从左到右、同列从上到下编号。将一行拖到另一行，目标行高亮后松开即可互换编号，按 <kbd>Esc</kbd> 取消。快捷键跟随编号，离线屏幕保留编号。
 - **快捷键** 点击动作右侧的按键组合开始录制，按 <kbd>Esc</kbd> 取消。普通按键需搭配 Control、Option 或 Command，可加 Shift，也可单独使用 F1 至 F20。录制冲突或注册失败时保留原组合。其他应用的菜单快捷键可能无法检测。
-- **通用** 选择「细环收拢」（默认）、「四角聚焦」或「经典光圈」，调整颜色和持续时间，点 **预览** 查看效果。关闭自动高亮后，原地定位和预览仍可用。登录时启动默认关闭，若显示「等待系统批准」，可打开系统设置处理或取消申请。
+- **通用** 设置跳转落点，选择「细环收拢」（默认）、「四角聚焦」或「经典光圈」，调整颜色和持续时间，点 **预览** 查看效果。关闭自动高亮后，原地定位和预览仍可用。登录时启动默认关闭，若显示「等待系统批准」，可打开系统设置处理或取消申请。
 
 高亮固定在触发位置，快速连按只显示最后一次。高亮和提示都不会拦截键盘或鼠标输入。
 
@@ -97,7 +97,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 运行 [打包脚本](./scripts/build-dmg.sh) 可在 `.build/releases/` 下生成 DMG 及 SHA-256 校验文件。
 
 ```sh
-./scripts/build-dmg.sh 0.1.0-beta.1
+./scripts/build-dmg.sh 0.2.0-beta.1
 ```
 
 ## 许可证
