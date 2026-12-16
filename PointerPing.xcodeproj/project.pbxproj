@@ -1,0 +1,308 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		F13A81D09767A204BD000001 /* PointerPing.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PointerPing.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F13A81D09767A204BD000010 /* PointerPingTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PointerPingTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		F13A81D09767A204BD000011 /* Exceptions for "PointerPing" folder in "PointerPingTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Displays/DisplayBindings.swift,
+				Displays/DisplayLayout.swift,
+				UI/ProbeMenu.swift,
+			);
+			target = F13A81D09767A204BD000013 /* PointerPingTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		F13A81D09767A204BD000002 /* PointerPing */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				F13A81D09767A204BD000011 /* Exceptions for "PointerPing" folder in "PointerPingTests" target */,
+			);
+			path = PointerPing;
+			sourceTree = "<group>";
+		};
+		F13A81D09767A204BD000012 /* PointerPingTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PointerPingTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F13A81D09767A204BD000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F13A81D09767A204BD000014 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F13A81D09767A204BD000004 = {
+			isa = PBXGroup;
+			children = (
+				F13A81D09767A204BD000002 /* PointerPing */,
+				F13A81D09767A204BD000012 /* PointerPingTests */,
+				F13A81D09767A204BD000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F13A81D09767A204BD000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F13A81D09767A204BD000001 /* PointerPing.app */,
+				F13A81D09767A204BD000010 /* PointerPingTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F13A81D09767A204BD000006 /* PointerPing */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F13A81D09767A204BD00000F /* Build configuration list for PBXNativeTarget "PointerPing" */;
+			buildPhases = (
+				F13A81D09767A204BD000009 /* Sources */,
+				F13A81D09767A204BD000003 /* Frameworks */,
+				F13A81D09767A204BD000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F13A81D09767A204BD000002 /* PointerPing */,
+			);
+			name = PointerPing;
+			productName = PointerPing;
+			productReference = F13A81D09767A204BD000001 /* PointerPing.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F13A81D09767A204BD000013 /* PointerPingTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F13A81D09767A204BD000019 /* Build configuration list for PBXNativeTarget "PointerPingTests" */;
+			buildPhases = (
+				F13A81D09767A204BD000015 /* Sources */,
+				F13A81D09767A204BD000014 /* Frameworks */,
+				F13A81D09767A204BD000016 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F13A81D09767A204BD000012 /* PointerPingTests */,
+			);
+			name = PointerPingTests;
+			productName = PointerPingTests;
+			productReference = F13A81D09767A204BD000010 /* PointerPingTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F13A81D09767A204BD000007 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = F13A81D09767A204BD00000E /* Build configuration list for PBXProject "PointerPing" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = F13A81D09767A204BD000004;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F13A81D09767A204BD000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F13A81D09767A204BD000006 /* PointerPing */,
+				F13A81D09767A204BD000013 /* PointerPingTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F13A81D09767A204BD000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F13A81D09767A204BD000016 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F13A81D09767A204BD000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F13A81D09767A204BD000015 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		F13A81D09767A204BD00000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F13A81D09767A204BD00000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		F13A81D09767A204BD00000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PointerPing/PointerPing.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vidayu.PointerPing;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F13A81D09767A204BD00000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PointerPing/PointerPing.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vidayu.PointerPing;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F13A81D09767A204BD000017 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vidayu.PointerPingTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F13A81D09767A204BD000018 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vidayu.PointerPingTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F13A81D09767A204BD00000E /* Build configuration list for PBXProject "PointerPing" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F13A81D09767A204BD00000A /* Debug */,
+				F13A81D09767A204BD00000B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F13A81D09767A204BD00000F /* Build configuration list for PBXNativeTarget "PointerPing" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F13A81D09767A204BD00000C /* Debug */,
+				F13A81D09767A204BD00000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F13A81D09767A204BD000019 /* Build configuration list for PBXNativeTarget "PointerPingTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F13A81D09767A204BD000017 /* Debug */,
+				F13A81D09767A204BD000018 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = F13A81D09767A204BD000007 /* Project object */;
+}
