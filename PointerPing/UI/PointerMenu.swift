@@ -5,6 +5,7 @@ final class PointerMenuState: ObservableObject {
     @Published var screenRows = ["正在识别显示器…"]
     @Published private(set) var shortcuts: [String] = []
     @Published var status = "正在注册快捷键…"
+    @Published var highlights = HighlightPreferences()
 
     func showRegistration(_ results: [PointerAction: OSStatus]) {
         shortcuts = PointerAction.defaults.map { action in
@@ -22,13 +23,30 @@ struct PointerMenu: View {
     @ObservedObject var state: PointerMenuState
 
     var body: some View {
-        Text("PointerPing · 阶段 3")
+        Text("PointerPing · 阶段 4")
         ForEach(state.shortcuts, id: \.self) { row in Text(verbatim: row) }
         Divider()
         ForEach(state.screenRows, id: \.self) { row in Text(verbatim: row) }
         Divider()
         Text(verbatim: state.status)
         Divider()
+        Menu("光圈（仅本次运行）") {
+            Toggle("跳屏和返回时自动高亮", isOn: $state.highlights.automatic)
+            Divider()
+            Picker("颜色", selection: $state.highlights.color) {
+                ForEach(HighlightColor.allCases, id: \.self) { color in
+                    Text(verbatim: color.rawValue).tag(color)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Picker("时长", selection: $state.highlights.duration) {
+                ForEach(HighlightPreferences.durations, id: \.self) { seconds in
+                    Text(verbatim: "\(seconds) 秒").tag(seconds)
+                }
+            }
+            .pickerStyle(.inline)
+        }
         Button("退出 PointerPing") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }

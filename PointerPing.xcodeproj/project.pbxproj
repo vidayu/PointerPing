@@ -19,6 +19,8 @@
 				Actions/PointerActions.swift,
 				Displays/DisplayBindings.swift,
 				Displays/DisplayLayout.swift,
+				UI/FeedbackPanel.swift,
+				UI/PointerFeedback.swift,
 				UI/PointerMenu.swift,
 			);
 			target = F13A81D09767A204BD000013 /* PointerPingTests */;

@@ -20,7 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var lastLayout: DisplayLayout?
     private let hotKeys = GlobalHotKeys()
     private var actions = PointerActions()
-    private lazy var ring = RingPanel(diameter: 160)
+    private lazy var feedbackPanel = FeedbackPanel()
     private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Actions")
     private var attempts = 0
 
@@ -42,15 +42,18 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         refreshTask?.cancel()
+        feedbackPanel.dismiss()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         hotKeys.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        feedbackPanel.dismiss()
         scheduleRefresh()
     }
 
     @objc private func willSleep(_ notification: Notification) {
+        feedbackPanel.dismiss()
         hotKeys.resetPressedKeys()
         refreshTask?.cancel()
         refreshTask = nil
@@ -114,14 +117,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         let layout = needsLayout ? refresh(retries: 0) : nil
         let coordinates = layout?.coordinates
             ?? DisplayCoordinates(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
+        var lastRead: CGPoint?
         let result = actions.perform(action, in: layout, read: {
-            coordinates.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+            let position = NSEvent.mouseLocation
+            lastRead = position
+            return coordinates.quartzPoint(fromAppKit: position)
         }, move: { point in
             CGWarpMouseCursorPosition(point) == .success
         })
-        if let point = result.point, HighlightPreferences.defaults.shouldHighlight(action) {
-            ring.flash(at: coordinates.appKitPoint(fromQuartz: point))
-        }
+        let feedback = PointerFeedback(action: action, result: result, coordinates: coordinates,
+                                       preferences: menu.highlights)
+        feedbackPanel.present(feedback, pointer: lastRead)
         menu.status = "第 \(attempts) 次 · \(action.shortcut) · \(action.message(for: result))"
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(self.menu.status, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
