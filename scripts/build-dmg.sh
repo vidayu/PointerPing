@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: scripts/build-dmg.sh [0.2.0-beta.1]
+# Usage: scripts/build-dmg.sh [0.2.0-beta.2]
 # A pre-release suffix belongs to the DMG name. The app keeps Xcode's numeric version.
 set -euo pipefail
 
@@ -9,7 +9,7 @@ output="$PWD/.build/releases"
 version="${1-}"
 pattern='^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*)?$'
 if (( $# > 1 )) || { (( $# == 1 )) && [[ ! $version =~ $pattern ]]; }; then
-    echo "Usage: scripts/build-dmg.sh [0.2.0-beta.1]" >&2
+    echo "Usage: scripts/build-dmg.sh [0.2.0-beta.2]" >&2
     exit 2
 fi
 
@@ -42,6 +42,7 @@ trap 'rm -rf "$work"' EXIT
 staged="$work/volume/PointerPing.app"
 mkdir "$work/volume"
 ditto --norsrc --noextattr --noacl "$app" "$staged"
+ditto --norsrc --noextattr --noacl LICENSE "$work/volume/LICENSE.txt"
 ln -s /Applications "$work/volume/Applications"
 architectures=$(lipo -archs "$staged/Contents/MacOS/PointerPing")
 for arch in arm64 x86_64; do
