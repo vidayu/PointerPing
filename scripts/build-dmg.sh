@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: scripts/build-dmg.sh [0.2.0-beta.2]
+# Usage: scripts/build-dmg.sh [version]
 # A pre-release suffix belongs to the DMG name. The app keeps Xcode's numeric version.
 set -euo pipefail
 
@@ -9,7 +9,7 @@ output="$PWD/.build/releases"
 version="${1-}"
 pattern='^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*)?$'
 if (( $# > 1 )) || { (( $# == 1 )) && [[ ! $version =~ $pattern ]]; }; then
-    echo "Usage: scripts/build-dmg.sh [0.2.0-beta.2]" >&2
+    echo "Usage: scripts/build-dmg.sh [version]" >&2
     exit 2
 fi
 

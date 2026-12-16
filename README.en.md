@@ -10,21 +10,19 @@
 
 Press <kbd>⌃⌘0</kbd> and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
 
-> **[Download v0.2.0 Beta 2](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.2)** (pre-release) · [All releases](https://github.com/vidayu/PointerPing/releases)
->
-> Beta 2 adds the soft ring and edge lighting shown above. You can now assign shortcuts to displays 4 and up, remove offline displays, and restore default shortcuts.
+> **[Download v0.2.0](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0)** · [All releases](https://github.com/vidayu/PointerPing/releases)
 
 ## Install
 
 Requires **macOS 14 or later**. The DMG includes Apple Silicon and Intel builds. Only Apple Silicon has been tested on hardware. The app interface is in Simplified Chinese.
 
-Beta builds use ad hoc signing and have not been notarized by Apple. macOS may block the first launch. Check that you trust the source and read [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
+This release uses ad hoc signing and has not been notarized by Apple. macOS may block the first launch. Check that you trust the source and read [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
-1. Download the [Beta 2 DMG](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg) and its [SHA-256 checksum](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg.sha256) to the same folder.
+1. Download the [v0.2.0 DMG](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg) and its [SHA-256 checksum](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg.sha256) to the same folder.
 2. Open Terminal in that folder and run the command below. Proceed only if it prints `OK`.
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0-beta.2.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.0.dmg.sha256
    ```
 
 3. Quit any running copy of PointerPing from the menu bar. Open the DMG, drag **PointerPing** into **Applications**, eject the DMG, then launch the app from Applications.
@@ -117,7 +115,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 The [packaging script](./scripts/build-dmg.sh) writes a universal DMG and SHA-256 checksum to `.build/releases/`. It runs locally, uploads nothing, and refuses to overwrite existing output.
 
 ```sh
-./scripts/build-dmg.sh 0.2.0-beta.2
+./scripts/build-dmg.sh 0.2.0
 ```
 
 Debug symbols stay on the build machine. The script runs [privacy checks](./scripts/check-dmg-privacy.py) on the staged files, the DMG, and the uncompressed image. Packaging stops if a check fails or detects local build paths or debug files.

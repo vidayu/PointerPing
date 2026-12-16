@@ -10,21 +10,19 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 
 按 <kbd>⌃⌘0</kbd>，指针周围会亮起一圈柔光。如果你正在看另一块屏幕，沿着屏幕边缘的箭头就能找到指针。高亮期间可以照常点击和滚动。
 
-> **[下载 v0.2.0 Beta 2](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.2)**（预发布版） · [全部版本](https://github.com/vidayu/PointerPing/releases)
->
-> Beta 2 新增了图中的柔光与边缘光带。现在可以为 4 号及以上屏幕分配快捷键、移除离线屏幕，或一键恢复默认快捷键。
+> **[下载 v0.2.0 正式版](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0)** · [全部版本](https://github.com/vidayu/PointerPing/releases)
 
 ## 安装
 
 支持 **macOS 14 及以上**。安装包包含 Apple Silicon 和 Intel 两种架构，目前仅在 Apple Silicon 上实机验证。应用界面为简体中文。
 
-测试版使用本地签名（ad hoc），未经 Apple 公证。macOS 可能阻止首次打开。请先确认来源可信，并参考 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
+本版使用本地签名（ad hoc），未经 Apple 公证。macOS 可能阻止首次打开。请先确认来源可信，并参考 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
 
-1. 下载 [Beta 2 安装包](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg) 和 [SHA-256 校验文件](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg.sha256)，放在同一目录。
+1. 下载 [v0.2.0 安装包](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg) 和 [SHA-256 校验文件](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg.sha256)，放在同一目录。
 2. 在该目录打开终端，运行以下命令。确认结果为 `OK` 后再安装。
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0-beta.2.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.0.dmg.sha256
    ```
 
 3. 如果已在运行 PointerPing，先从菜单栏退出。打开 DMG，将 **PointerPing** 拖入「应用程序」，推出 DMG 后从「应用程序」启动。
@@ -117,7 +115,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 [打包脚本](./scripts/build-dmg.sh) 在 `.build/releases/` 下生成通用 DMG 和 SHA-256 校验文件。以下命令仅在本地打包，不会上传文件或覆盖同名产物。
 
 ```sh
-./scripts/build-dmg.sh 0.2.0-beta.2
+./scripts/build-dmg.sh 0.2.0
 ```
 
 脚本将调试符号留在本地，并对待打包文件、DMG 和解压后的映像执行[隐私检查](./scripts/check-dmg-privacy.py)。发现本机路径、调试文件或检查失败时会停止打包。
