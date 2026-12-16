@@ -1,0 +1,63 @@
+#!/bin/bash
+# Usage: scripts/build-dmg.sh [0.1.0-beta.1]
+# A pre-release suffix belongs to the DMG name. The app keeps Xcode's numeric version.
+set -euo pipefail
+
+CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")/.."
+derived="$PWD/.build/ReleaseDerivedData"
+output="$PWD/.build/releases"
+version="${1-}"
+pattern='^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*)?$'
+if (( $# > 1 )) || { (( $# == 1 )) && [[ ! $version =~ $pattern ]]; }; then
+    echo "Usage: scripts/build-dmg.sh [0.1.0-beta.1]" >&2
+    exit 2
+fi
+
+xcodebuild -quiet -project PointerPing.xcodeproj -scheme PointerPing \
+    -configuration Release -destination 'generic/platform=macOS' \
+    -derivedDataPath "$derived" ONLY_ACTIVE_ARCH=NO 'ARCHS=arm64 x86_64' \
+    CODE_SIGN_IDENTITY=- SWIFT_TREAT_WARNINGS_AS_ERRORS=YES clean build
+
+app="$derived/Build/Products/Release/PointerPing.app"
+marketing=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+version=${version:-$marketing}
+if [[ ! $version =~ $pattern || ${version%%-*} != "$marketing" ]]; then
+    echo "Release $version does not match the built app version $marketing." >&2
+    exit 1
+fi
+
+image="PointerPing-$version.dmg"
+mkdir -p "$output"
+for file in "$output/$image" "$output/$image.sha256"; do
+    if [[ -e $file || -L $file ]]; then
+        echo "Refusing to replace $file. Move it before rebuilding this release." >&2
+        exit 1
+    fi
+done
+
+work=$(mktemp -d "$output/.staging.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+staged="$work/volume/PointerPing.app"
+mkdir "$work/volume"
+ditto "$app" "$staged"
+ln -s /Applications "$work/volume/Applications"
+architectures=$(lipo -archs "$staged/Contents/MacOS/PointerPing")
+for arch in arm64 x86_64; do
+    if [[ " $architectures " != *" $arch "* ]]; then
+        echo "Missing $arch slice (found $architectures)." >&2
+        exit 1
+    fi
+done
+codesign --verify --deep --strict --all-architectures "$staged"
+if ! codesign -dv "$staged" 2>&1 | grep -q '^Signature=adhoc$'; then
+    echo "Expected an ad hoc signature for this local build." >&2
+    exit 1
+fi
+
+hdiutil create -volname PointerPing -srcfolder "$work/volume" -format UDZO "$work/$image"
+hdiutil verify "$work/$image"
+(cd "$work" && shasum -a 256 "$image" > "$image.sha256")
+# Publish only verified files. Hard links on the same volume never replace an existing file.
+ln "$work/$image" "$output/$image"
+ln "$work/$image.sha256" "$output/$image.sha256"
+printf '%s\n' "$output/$image" "$output/$image.sha256"
