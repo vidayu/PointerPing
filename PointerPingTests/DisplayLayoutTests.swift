@@ -34,8 +34,8 @@ final class DisplayLayoutTests: XCTestCase {
         XCTAssertEqual(try desktop.center(of: 3), CGPoint(x: 800, y: 450))
         let quartz = CGPoint(x: -980.5, y: -80)
         let appKit = CGPoint(x: -980.5, y: 980)
-        XCTAssertEqual(desktop.quartzPoint(fromAppKit: appKit), quartz)
-        XCTAssertEqual(desktop.appKitPoint(fromQuartz: quartz), appKit)
+        XCTAssertEqual(desktop.coordinates.quartzPoint(fromAppKit: appKit), quartz)
+        XCTAssertEqual(desktop.coordinates.appKitPoint(fromQuartz: quartz), appKit)
     }
 
     func testOfflineNumberSurvivesRestartAndNewDisplayReusingRuntimeID() throws {
@@ -105,8 +105,8 @@ final class DisplayLayoutTests: XCTestCase {
                              bindings: bindings, primaryHeight: 1080)
         let restored = try primary.point(for: location)
         XCTAssertEqual(restored, CGPoint(x: 200, y: 300))
-        XCTAssertEqual(primary.appKitPoint(fromQuartz: restored), CGPoint(x: 200, y: 780))
-        XCTAssertEqual(primary.quartzPoint(fromAppKit: CGPoint(x: 200, y: 780)), restored)
+        XCTAssertEqual(primary.coordinates.appKitPoint(fromQuartz: restored), CGPoint(x: 200, y: 780))
+        XCTAssertEqual(primary.coordinates.quartzPoint(fromAppKit: CGPoint(x: 200, y: 780)), restored)
     }
 
     func testShrinkingDisplayRejectsOffsetEvenWhenNeighborCoversOldPoint() throws {

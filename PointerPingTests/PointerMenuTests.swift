@@ -1,14 +1,31 @@
 import SwiftUI
 import XCTest
 
-final class ProbeMenuTests: XCTestCase {
+final class PointerMenuTests: XCTestCase {
+    @MainActor
+    func testSingleConflictStaysVisibleAfterAnotherAction() async {
+        let state = PointerMenuState()
+        var statuses = Dictionary(uniqueKeysWithValues: PointerAction.defaults.map { ($0, OSStatus(0)) })
+        statuses[.jump(2)] = -9878
+        state.showRegistration(statuses)
+        XCTAssertEqual(state.status, "快捷键已就绪 4/5")
+        state.status = PointerAction.locate.message(for: PointerResult(point: .zero))
+        XCTAssertEqual(state.shortcuts.count, 5)
+        XCTAssertEqual(state.shortcuts.filter { $0.contains("注册失败") },
+                       ["⌃⌘2　跳到 2 号屏中央 · 注册失败（-9878）"])
+        statuses[.jump(2)] = 0
+        state.showRegistration(statuses)
+        XCTAssertEqual(state.status, "快捷键已就绪 5/5")
+        XCTAssertFalse(state.shortcuts.contains { $0.contains("注册失败") })
+    }
+
     @MainActor
     func testMenuRefreshesAfterLaunchDisconnectAndReconnect() async throws {
         guard #available(macOS 14.4, *) else {
             throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
         }
-        let state = ProbeMenuState()
-        let menu = NSHostingMenu(rootView: ProbeMenu(state: state))
+        let state = PointerMenuState()
+        let menu = NSHostingMenu(rootView: PointerMenu(state: state))
         func titles() -> [String] {
             menu.update()
             return menu.items.map(\.title)
