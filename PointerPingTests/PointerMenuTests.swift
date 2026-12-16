@@ -1,45 +1,116 @@
+import Carbon.HIToolbox
 import SwiftUI
 import XCTest
 
 final class PointerMenuTests: XCTestCase {
-    @MainActor
-    func testHighlightMenuReflectsCurrentSessionOnly() async throws {
-        guard #available(macOS 14.4, *) else {
-            throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
-        }
-        let state = PointerMenuState()
-        let menu = NSHostingMenu(rootView: PointerMenu(state: state))
-        func checkedTitles() throws -> [String] {
-            menu.update()
-            let options = try XCTUnwrap(menu.item(withTitle: "光圈（仅本次运行）")?.submenu)
-            options.update()
-            return options.items.filter { $0.state == .on }.map(\.title)
-        }
-        XCTAssertEqual(try checkedTitles(), ["跳屏和返回时自动高亮", "蓝色", "0.6 秒"])
-        state.highlights.automatic = false
-        state.highlights.color = .purple
-        state.highlights.duration = 1.2
-        await Task.yield()
-        XCTAssertEqual(try checkedTitles(), ["紫色", "1.2 秒"])
-        XCTAssertTrue(state.highlights.shouldHighlight(.locate))
-        XCTAssertEqual(PointerMenuState().highlights, HighlightPreferences())
+    private let suite = "PointerPingTests.\(UUID().uuidString)"
+
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        super.tearDown()
     }
 
     @MainActor
-    func testSingleConflictStaysVisibleAfterAnotherAction() async {
-        let state = PointerMenuState()
-        var statuses = Dictionary(uniqueKeysWithValues: PointerAction.defaults.map { ($0, OSStatus(0)) })
-        statuses[.jump(2)] = -9878
-        state.showRegistration(statuses)
+    private func makeModel(_ backend: FakeHotKeyBackend) throws -> PointerModel {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        return PointerModel(defaults: defaults, hotKeys: GlobalHotKeys(backend: backend))
+    }
+
+    @MainActor
+    func testSettingsRenderFourColorsAndCheckmarkInLightAndDarkMode() async throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let appearance = try XCTUnwrap(NSAppearance(named: scheme == .light ? .aqua : .darkAqua))
+            let row = HighlightColorOptions(selection: .constant(.orange))
+                .environment(\.colorScheme, scheme)
+                .fixedSize()
+            let image = try XCTUnwrap(ImageRenderer(content: row).cgImage)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let colors = (0..<bitmap.pixelsWide).compactMap { x in
+                bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+            }
+            // Display color profiles can shift channel values. Check for a visible,
+            // saturated patch of each hue, not exact RGB bytes.
+            for option in HighlightColor.allCases {
+                var reference: NSColor?
+                appearance.performAsCurrentDrawingAppearance {
+                    reference = option.nsColor.usingColorSpace(.sRGB)
+                }
+                let hue = try XCTUnwrap(reference).hueComponent
+                let matches = colors.indices.filter { index in
+                    let color = colors[index]
+                    return color.alphaComponent > 0.95 && color.saturationComponent > 0.5 &&
+                        color.brightnessComponent > 0.5 && abs(color.hueComponent - hue) < 0.04
+                }
+                XCTAssertGreaterThan(matches.count, 10, "\(scheme) · \(option.rawValue)")
+                if option == .orange {
+                    let start = try XCTUnwrap(matches.first)
+                    let end = try XCTUnwrap(matches.last)
+                    XCTAssertTrue(colors[start...end].contains {
+                        $0.alphaComponent > 0.9 && $0.saturationComponent < 0.25 && $0.brightnessComponent > 0.9
+                    }, "Selected color should have a white checkmark")
+                    XCTAssertTrue(colors[..<start].suffix(5).allSatisfy { $0.alphaComponent < 0.5 },
+                                  "Selection should not have an outer stroke")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testSettingsPauseAndShortcutTitlesReflectCurrentBindings() async throws {
+        guard #available(macOS 14.4, *) else {
+            throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
+        }
+        let state = try makeModel(FakeHotKeyBackend())
+        state.start { _ in }
+        let menu = NSHostingMenu(rootView: PointerMenu(state: state))
+        func titles() -> [String] {
+            menu.update()
+            return menu.items.map(\.title)
+        }
+        let initial = titles()
+        XCTAssertTrue(initial.contains("设置…"))
+        XCTAssertTrue(initial.contains("暂停快捷键"))
+        XCTAssertTrue(initial.contains("退出 PointerPing"))
+        XCTAssertFalse(initial.contains("光圈（仅本次运行）"))
+        state.record(.locate)
+        state.captureKey(UInt16(kVK_Escape), flags: [])
+        XCTAssertNil(state.recording)
+        XCTAssertNil(state.shortcutError)
+        state.record(.locate)
+        state.captureKey(UInt16(kVK_ANSI_P), flags: [])
+        XCTAssertNotNil(state.shortcutError)
+        XCTAssertEqual(state.shortcut(for: .locate), "⌃⌘0")
+        state.record(.locate)
+        state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
+        state.togglePause()
+        await Task.yield()
+        let paused = titles()
+        XCTAssertTrue(paused.contains("⌥⌘P　原地定位"))
+        XCTAssertTrue(paused.contains("恢复快捷键"))
+        XCTAssertTrue(paused.contains("快捷键已暂停"))
+        XCTAssertFalse(paused.contains("暂停快捷键"))
+        state.togglePause()
+        await Task.yield()
+        XCTAssertTrue(titles().contains("暂停快捷键"))
+        XCTAssertTrue(titles().contains("快捷键已就绪 5/5"))
+    }
+
+    @MainActor
+    func testSingleConflictStaysVisibleAfterAnotherAction() async throws {
+        let backend = FakeHotKeyBackend()
+        backend.unavailable.insert(try XCTUnwrap(PointerAction.jump(2).defaultCombo))
+        let state = try makeModel(backend)
+        state.start { _ in }
         XCTAssertEqual(state.status, "快捷键已就绪 4/5")
         state.status = PointerAction.locate.message(for: PointerResult(point: .zero))
-        XCTAssertEqual(state.shortcuts.count, 5)
-        XCTAssertEqual(state.shortcuts.filter { $0.contains("注册失败") },
-                       ["⌃⌘2　跳到 2 号屏中央 · 注册失败（-9878）"])
-        statuses[.jump(2)] = 0
-        state.showRegistration(statuses)
+        let labels = PointerAction.defaults.map { state.menuLabel(for: $0) }
+        XCTAssertEqual(labels.filter { $0.contains("注册失败") },
+                       ["⌃⌘2　跳到 2 号屏中央 · 注册失败（\(eventHotKeyExistsErr)）"])
+        backend.unavailable.removeAll()
+        state.togglePause()
+        state.togglePause()
         XCTAssertEqual(state.status, "快捷键已就绪 5/5")
-        XCTAssertFalse(state.shortcuts.contains { $0.contains("注册失败") })
+        XCTAssertFalse(state.menuLabel(for: .jump(2)).contains("注册失败"))
     }
 
     @MainActor
@@ -47,7 +118,7 @@ final class PointerMenuTests: XCTestCase {
         guard #available(macOS 14.4, *) else {
             throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
         }
-        let state = PointerMenuState()
+        let state = try makeModel(FakeHotKeyBackend())
         let menu = NSHostingMenu(rootView: PointerMenu(state: state))
         func titles() -> [String] {
             menu.update()
@@ -64,7 +135,7 @@ final class PointerMenuTests: XCTestCase {
         bindings.reconcile(with: screens)
         func update(_ current: [DisplaySnapshot]) async -> [String] {
             let layout = DisplayLayout(displays: current, bindings: bindings, primaryHeight: 600)
-            state.screenRows = layout.menuRows
+            state.layout = layout
             await Task.yield()
             return titles()
         }

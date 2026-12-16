@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-enum PointerAction: Hashable, Sendable {
+enum PointerAction: Hashable, Sendable, Codable {
     case jump(Int), locate, goBack
 
     static let defaults: [Self] = [.jump(1), .jump(2), .jump(3), .locate, .goBack]

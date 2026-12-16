@@ -16,12 +16,19 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Actions/GlobalHotKeys.swift,
+				Actions/KeyCombo.swift,
 				Actions/PointerActions.swift,
 				Displays/DisplayBindings.swift,
 				Displays/DisplayLayout.swift,
+				Settings/LoginItem.swift,
+				Settings/PointerModel.swift,
+				Settings/Preferences.swift,
+				UI/DisplaySwapList.swift,
 				UI/FeedbackPanel.swift,
 				UI/PointerFeedback.swift,
 				UI/PointerMenu.swift,
+				UI/PointerSettingsView.swift,
+				UI/ShortcutCapture.swift,
 			);
 			target = F13A81D09767A204BD000013 /* PointerPingTests */;
 		};

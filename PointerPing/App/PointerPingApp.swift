@@ -7,18 +7,21 @@ struct PointerPingApp: App {
 
     var body: some Scene {
         MenuBarExtra("PointerPing", systemImage: "cursorarrow.rays") {
-            PointerMenu(state: controller.menu)
+            PointerMenu(state: controller.state)
         }
+        Settings {
+            PointerSettingsView(state: controller.state, login: controller.login)
+        }
+        .windowResizability(.contentSize)
     }
 }
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
-    let menu = PointerMenuState()
+    let state = PointerModel()
+    let login = LoginItem()
     private let store = DisplayBindingStore(defaults: .standard)
     private var refreshTask: Task<Void, Never>?
-    private var lastLayout: DisplayLayout?
-    private let hotKeys = GlobalHotKeys()
     private var actions = PointerActions()
     private lazy var feedbackPanel = FeedbackPanel()
     private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Actions")
@@ -32,11 +35,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
         _ = refresh()
-        let registrations = hotKeys.start { [weak self] action in self?.handle(action) }
-        menu.showRegistration(registrations)
-        log.notice("\(self.menu.status, privacy: .public)")
-        for (action, status) in registrations where status != 0 {
-            log.error("Registration failed: \(action.shortcut, privacy: .public), \(status)")
+        state.start { [weak self] action in self?.handle(action) }
+        log.notice("\(self.state.status, privacy: .public)")
+        for (action, status) in state.registration where status != 0 {
+            log.error("Registration failed: \(action.title, privacy: .public), \(status)")
         }
     }
 
@@ -44,7 +46,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         refreshTask?.cancel()
         feedbackPanel.dismiss()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        hotKeys.stop()
+        state.stop()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        login.refresh()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        state.cancelRecording()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -54,19 +64,21 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func willSleep(_ notification: Notification) {
         feedbackPanel.dismiss()
-        hotKeys.resetPressedKeys()
+        state.resetInput()
         refreshTask?.cancel()
         refreshTask = nil
     }
 
     @objc private func didWake(_ notification: Notification) {
-        hotKeys.resetPressedKeys()
+        state.resetInput()
+        login.refresh()
         scheduleRefresh()
     }
 
     private func scheduleRefresh(retries: Int = 3) {
         refreshTask?.cancel()
-        menu.screenRows = ["正在更新屏幕布局…"]
+        state.displayStatus = "正在更新屏幕布局…"
+        state.layout = nil
         refreshTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self else { return }
@@ -81,7 +93,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             if retries > 0 {
                 scheduleRefresh(retries: retries - 1)
             } else {
-                menu.screenRows = ["无法确认屏幕布局，请稍后重试"]
+                state.displayStatus = "无法确认屏幕布局，请稍后重试"
+                state.layout = nil
             }
             return nil
         }
@@ -95,15 +108,15 @@ final class AppController: NSObject, NSApplicationDelegate {
             if saved != bindings { try store.save(bindings) }
             let layout = DisplayLayout(displays: system.screens, bindings: bindings,
                                        primaryHeight: system.primaryHeight)
-            menu.screenRows = layout.menuRows
-            if lastLayout != layout {
+            if state.layout != layout {
+                state.layout = layout
                 let slots = layout.onlineNumbers.map(String.init).joined(separator: ",")
                 log.notice("Displays: \(system.screens.count, privacy: .public), saved bindings: \(saved.entries.count, privacy: .public), online: \(slots, privacy: .public)")
             }
-            lastLayout = layout
             return layout
         } catch {
-            menu.screenRows = ["无法读写屏幕绑定，已保留原数据"]
+            state.displayStatus = "无法读写屏幕绑定，已保留原数据"
+            state.layout = nil
             log.error("Display bindings unavailable")
             return nil
         }
@@ -113,7 +126,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         attempts += 1
         let inBackground = !NSApp.isActive
         // Locating needs no display bindings. A move always uses a fresh, stable layout.
-        let needsLayout = action != .locate && refreshTask == nil
+        // After wake the first shortcut can arrive before the deferred refresh.
+        // SystemDisplays.read validates the current AppKit and Quartz bounds together.
+        let needsLayout = action != .locate
         let layout = needsLayout ? refresh(retries: 0) : nil
         let coordinates = layout?.coordinates
             ?? DisplayCoordinates(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
@@ -126,10 +141,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             CGWarpMouseCursorPosition(point) == .success
         })
         let feedback = PointerFeedback(action: action, result: result, coordinates: coordinates,
-                                       preferences: menu.highlights)
+                                       preferences: state.highlights)
         feedbackPanel.present(feedback, pointer: lastRead)
-        menu.status = "第 \(attempts) 次 · \(action.shortcut) · \(action.message(for: result))"
+        let message = action.message(for: result)
+        state.status = "第 \(attempts) 次 · \(state.shortcut(for: action)) · \(message)"
         // Report only the result, never cursor coordinates or other app identities.
-        log.notice("\(self.menu.status, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
+        log.notice("第 \(self.attempts) 次 · \(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
     }
 }
