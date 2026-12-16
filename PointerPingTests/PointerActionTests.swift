@@ -5,6 +5,12 @@ import XCTest
 final class PointerActionTests: XCTestCase {
     private let left = UUID(), middle = UUID(), right = UUID()
     private var actions = PointerActions()
+    private var jumpDestination = JumpDestination.center
+    private lazy var bindings: DisplayBindings = {
+        var bindings = DisplayBindings()
+        bindings.reconcile(with: original)
+        return bindings
+    }()
     private var cursor = CGPoint(x: -200, y: 100)
     private var reads = 0
     private var moves: [CGPoint] = []
@@ -22,11 +28,11 @@ final class PointerActionTests: XCTestCase {
         [screen(1, left, x: -1000), screen(2, middle, x: 0), screen(3, right, x: 1000)]
     }
 
-    private func send(_ action: PointerAction, on screens: [DisplaySnapshot]? = nil) -> PointerResult {
-        var bindings = DisplayBindings()
-        bindings.reconcile(with: original)
+    private func send(
+        _ action: PointerAction, on screens: [DisplaySnapshot]? = nil, source: ActionSource = .shortcut
+    ) -> PointerResult {
         let layout = DisplayLayout(displays: screens ?? original, bindings: bindings, primaryHeight: 800)
-        return actions.perform(action, in: layout, read: {
+        return actions.perform(action, in: layout, source: source, jumpDestination: jumpDestination, read: {
             self.reads += 1
             return self.cursor
         }, move: { point in
@@ -35,6 +41,117 @@ final class PointerActionTests: XCTestCase {
             self.cursor = self.landing ?? point
             return true
         })
+    }
+
+    func testLastDeparturesSurviveOneStepReturnAndUpdateIndependently() {
+        jumpDestination = .lastPosition
+        let a = cursor
+        let b = CGPoint(x: 1275, y: 680)
+        XCTAssertEqual(send(.jump(3)).point, CGPoint(x: 1500, y: 400))
+        cursor = b
+        XCTAssertEqual(send(.jump(1)).point, a)
+
+        cursor = CGPoint(x: -900, y: 125)
+        XCTAssertEqual(send(.goBack).point, b)
+        XCTAssertEqual(send(.goBack).failure, .noReturnPoint)
+        // The menu lets us read A without re-saving B after the return.
+        XCTAssertEqual(send(.jump(1), source: .interface).point, a)
+        let newA = CGPoint(x: -730, y: 510)
+        cursor = newA
+        XCTAssertEqual(send(.jump(3)).point, b)
+        XCTAssertEqual(send(.jump(1)).point, newA)
+    }
+
+    func testMenuReadsTargetMemoryButOnlyUsesMenuPositionForSingleReturn() {
+        jumpDestination = .lastPosition
+        let a = cursor
+        XCTAssertTrue(send(.jump(3)).moved)
+        let b = CGPoint(x: 1400, y: 180)
+        cursor = b
+        XCTAssertEqual(send(.jump(1)).point, a)
+
+        let menu = CGPoint(x: -50, y: 15)
+        cursor = menu
+        XCTAssertEqual(send(.jump(3), source: .interface).point, b)
+        XCTAssertEqual(send(.goBack).point, menu)
+        cursor = b
+        XCTAssertEqual(send(.jump(1)).point, a)
+    }
+
+    func testManualCrossingLocateAndSameScreenRecenteringDoNotReplaceMemory() {
+        jumpDestination = .lastPosition
+        let a = cursor
+        XCTAssertTrue(send(.jump(2)).moved)
+        let manual = CGPoint(x: -875, y: 345)
+        cursor = manual
+        XCTAssertEqual(send(.locate).point, manual)
+        XCTAssertEqual(send(.jump(1)).point, CGPoint(x: -500, y: 400))
+        XCTAssertFalse(send(.jump(1)).moved)
+        XCTAssertEqual(send(.goBack).point, manual)
+        cursor = CGPoint(x: 250, y: 250)
+        XCTAssertEqual(send(.jump(1)).point, a)
+    }
+
+    func testMemoryFollowsIdentityAfterOfflineRenumberingAndRearrangement() {
+        jumpDestination = .lastPosition
+        XCTAssertTrue(send(.jump(2)).moved)
+        let saved = actions.returnPoint
+        let peers = [original[1], original[2]]
+        XCTAssertEqual(send(.jump(1), on: peers).failure, .offline)
+        let ambiguous = original + [screen(4, left, x: 2000)]
+        XCTAssertEqual(send(.jump(1), on: ambiguous).failure, .unknownIdentity)
+        // The center is unambiguous but another screen overlaps the remembered point.
+        let overlap = original + [screen(5, UUID(), x: -300, width: 150)]
+        XCTAssertEqual(send(.jump(1), on: overlap).failure, .unknownIdentity)
+        XCTAssertEqual(moves.count, 1)
+        XCTAssertEqual(actions.returnPoint, saved)
+
+        XCTAssertTrue(bindings.swapNumbers(1, 3))
+        let rearranged = peers + [screen(6, left, x: 2000)]
+        XCTAssertEqual(send(.jump(3), on: rearranged).point, CGPoint(x: 2800, y: 100))
+    }
+
+    func testOutOfBoundsMemoryFallsBackToCenterOnlyForJump() {
+        jumpDestination = .lastPosition
+        XCTAssertTrue(send(.jump(2)).moved)
+        let smaller = [screen(4, left, x: -600, width: 600), original[1], original[2]]
+        XCTAssertEqual(send(.goBack, on: smaller).failure, .outOfBounds)
+        XCTAssertNotNil(actions.returnPoint)
+        XCTAssertEqual(moves.count, 1)
+        XCTAssertEqual(send(.jump(1), on: smaller).point, CGPoint(x: -300, y: 400))
+    }
+
+    func testFailedOrUnconfirmedDeparturePreservesEarlierMemoryAndReturnPoint() {
+        jumpDestination = .lastPosition
+        let a = cursor
+        XCTAssertTrue(send(.jump(2)).moved)
+        let saved = actions.returnPoint
+        cursor = CGPoint(x: -415, y: 360)
+        moveSucceeds = false
+        XCTAssertEqual(send(.jump(3)).failure, .moveFailed)
+        XCTAssertEqual(actions.returnPoint, saved)
+        moveSucceeds = true
+        landing = CGPoint(x: 1490, y: 400)
+        XCTAssertEqual(send(.jump(3)).failure, .unconfirmed)
+        XCTAssertEqual(actions.returnPoint, saved)
+        landing = nil
+        XCTAssertEqual(send(.jump(1)).point, a)
+    }
+
+    func testRoundingRememberedPointOntoAdjacentDisplayDoesNotCommitDeparture() {
+        jumpDestination = .lastPosition
+        cursor = CGPoint(x: -0.875, y: 10)
+        let rightCenter = CGPoint(x: 1500, y: 400)
+        XCTAssertEqual(send(.jump(3)).point, rightCenter)
+        let saved = actions.returnPoint
+        cursor = CGPoint(x: 1660, y: 245)
+        landing = CGPoint(x: 0, y: 10) // Rounded across the shared edge onto the middle display.
+        XCTAssertEqual(send(.jump(1)).failure, .unconfirmed)
+        XCTAssertEqual(actions.returnPoint, saved)
+        landing = nil
+        XCTAssertEqual(send(.jump(3), source: .interface).point, rightCenter)
+        landing = CGPoint(x: -1, y: 10)
+        XCTAssertEqual(send(.jump(1)).point, landing)
     }
 
     func testNewSessionCannotReturnToPreviousSessionsJumpOrigin() {

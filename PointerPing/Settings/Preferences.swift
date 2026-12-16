@@ -1,5 +1,9 @@
 import Foundation
 
+enum JumpDestination: String, Codable, CaseIterable, Sendable {
+    case center, lastPosition
+}
+
 // Display bindings keep their existing store. Login state is owned by macOS.
 struct Preferences: Codable, Equatable {
     var shortcuts: [PointerAction: KeyCombo] = Dictionary(
@@ -8,12 +12,23 @@ struct Preferences: Codable, Equatable {
         }
     )
     var highlights = HighlightPreferences()
+    var jumpDestination: JumpDestination = .center
 
     var isValid: Bool {
         Set(shortcuts.keys) == Set(PointerAction.defaults) &&
         Set(shortcuts.values).count == shortcuts.count &&
         shortcuts.values.allSatisfy(\.isValid) &&
         HighlightPreferences.durations.contains(highlights.duration)
+    }
+}
+
+extension Preferences {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        shortcuts = try values.decode([PointerAction: KeyCombo].self, forKey: .shortcuts)
+        highlights = try values.decode(HighlightPreferences.self, forKey: .highlights)
+        // Beta 1 had no destination setting. Keep the other preferences if this option is unknown.
+        jumpDestination = (try? values.decode(JumpDestination.self, forKey: .jumpDestination)) ?? .center
     }
 }
 

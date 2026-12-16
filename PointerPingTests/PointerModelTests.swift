@@ -190,6 +190,55 @@ final class PointerModelTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingBackToCenterClearsOnlyPerDisplayPoints() async throws {
+        let model = try makeModel(FakeHotKeyBackend())
+        _ = try setUpThreeScreens(on: model)
+        var cursor = CGPoint(x: 81, y: 145)
+        func send(_ action: PointerAction) -> CGPoint? {
+            model.perform(action, from: .shortcut, read: { cursor }, move: { cursor = $0; return true }).point
+        }
+
+        XCTAssertEqual(model.jumpDestination, .center)
+        XCTAssertEqual(send(.jump(3)), CGPoint(x: 2000, y: 300))
+        model.jumpDestination = .lastPosition
+        let right = CGPoint(x: 1820, y: 500)
+        cursor = right
+        // Center mode must not have silently primed the left screen.
+        XCTAssertEqual(send(.jump(1)), CGPoint(x: 400, y: 300))
+        model.jumpDestination = .center
+        XCTAssertTrue(model.hasReturnPoint)
+        XCTAssertEqual(send(.goBack), right)
+        XCTAssertFalse(model.hasReturnPoint)
+        model.jumpDestination = .lastPosition
+        cursor = CGPoint(x: 850, y: 120)
+        XCTAssertEqual(send(.jump(3)), CGPoint(x: 2000, y: 300))
+    }
+
+    @MainActor
+    func testRelaunchKeepsDestinationAndBindingsButNoPointerPositions() async throws {
+        let model = try makeModel(FakeHotKeyBackend())
+        let store = try setUpThreeScreens(on: model)
+        let layout = try XCTUnwrap(model.layout)
+        model.jumpDestination = .lastPosition
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let saved = defaults.persistentDomain(forName: suite) as NSDictionary?
+        var cursor = CGPoint(x: 81, y: 145)
+        let result = model.perform(.jump(3), from: .shortcut, read: { cursor }, move: { cursor = $0; return true })
+        XCTAssertTrue(result.moved)
+        XCTAssertTrue(model.hasReturnPoint)
+        XCTAssertEqual(defaults.persistentDomain(forName: suite) as NSDictionary?, saved)
+        model.stop()
+
+        let restarted = try makeModel(FakeHotKeyBackend())
+        restarted.layout = layout
+        XCTAssertEqual(restarted.jumpDestination, .lastPosition)
+        XCTAssertEqual(try store.load(), layout.bindings)
+        XCTAssertFalse(restarted.hasReturnPoint)
+        let first = restarted.perform(.jump(1), from: .shortcut, read: { cursor }, move: { cursor = $0; return true })
+        XCTAssertEqual(first.point, CGPoint(x: 400, y: 300))
+    }
+
+    @MainActor
     func testSwappingFirstAndThirdPreservesMiddleScreenAndNumberedShortcuts() async throws {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)

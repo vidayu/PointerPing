@@ -227,6 +227,47 @@ final class PointerMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testMenuCanUseSavedLandingWithoutOverwritingDepartureWithMenuCoordinates() async throws {
+        let backend = FakeHotKeyBackend()
+        let state = try makeModel(backend)
+        state.layout = layout()
+        state.jumpDestination = .lastPosition
+        let left = CGPoint(x: 120, y: 250)
+        let right = CGPoint(x: 1825, y: 80)
+        var cursor = left
+        state.start { [weak state] action, source in
+            _ = state?.perform(action, from: source, read: { cursor }, move: { cursor = $0; return true })
+        }
+        defer { state.stop() }
+        let menu = try makeMenu(state)
+        func press(_ action: PointerAction) throws {
+            let key = try XCTUnwrap(state.preferences.shortcuts[action])
+            let id = try XCTUnwrap(backend.active[key])
+            backend.receive?(id, true)
+            backend.receive?(id, false)
+        }
+        try press(.jump(3))
+        cursor = right
+        try press(.jump(1))
+        XCTAssertEqual(cursor, left)
+
+        cursor = CGPoint(x: 670, y: 15)
+        try await click("跳到 3", in: menu)
+        XCTAssertEqual(cursor, right)
+        try press(.jump(1))
+        XCTAssertEqual(cursor, left)
+    }
+
+    func testJumpDescriptionsRespectTheSelectedDestination() {
+        let jump = PointerAction.jump(2)
+        let result = PointerResult(point: CGPoint(x: 1180, y: 115), moved: true)
+        XCTAssertEqual(jump.title(for: .center), "跳到 2 号屏中央")
+        XCTAssertEqual(jump.message(for: result, jumpDestination: .center), "已到达 2 号屏中心")
+        XCTAssertEqual(jump.title(for: .lastPosition), "跳到 2 号屏")
+        XCTAssertEqual(jump.message(for: result, jumpDestination: .lastPosition), "已到达 2 号屏")
+    }
+
+    @MainActor
     func testHotKeysAndMenuShareTheSameOneStepReturn() async throws {
         let backend = FakeHotKeyBackend()
         let state = try makeModel(backend)
@@ -234,8 +275,8 @@ final class PointerMenuTests: XCTestCase {
         let origin = CGPoint(x: 80, y: 120)
         var cursor = origin
         var moves: [CGPoint] = []
-        state.start { [weak state] action, _ in
-            _ = state?.perform(action, read: { cursor }, move: { point in
+        state.start { [weak state] action, source in
+            _ = state?.perform(action, from: source, read: { cursor }, move: { point in
                 cursor = point
                 moves.append(point)
                 return true

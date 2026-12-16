@@ -37,7 +37,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let count = state.registration.values.filter { $0 == 0 }.count
         log.notice("快捷键已就绪 \(count, privacy: .public)/\(PointerAction.defaults.count, privacy: .public)")
         for (action, status) in state.registration where status != 0 {
-            log.error("Registration failed: \(action.title, privacy: .public), \(status)")
+            log.error("Registration failed: \(action.title(for: self.state.jumpDestination), privacy: .public), \(status)")
         }
     }
 
@@ -128,7 +128,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let coordinates = state.layout?.coordinates
             ?? DisplayCoordinates(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
         var lastRead: CGPoint?
-        let result = state.perform(action, read: {
+        let result = state.perform(action, from: source, read: {
             let position = NSEvent.mouseLocation
             lastRead = position
             return coordinates.quartzPoint(fromAppKit: position)
@@ -144,7 +144,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             hints = []
         }
         feedbackPanel.present(feedback, pointer: lastRead, directions: hints)
-        let message = action.message(for: result)
+        let message = action.message(for: result, jumpDestination: state.jumpDestination)
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
     }
