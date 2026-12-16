@@ -1,13 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 
 struct KeyCombo: Codable, Hashable, Sendable {
     let keyCode: UInt32
     let modifiers: UInt32
 
-    private static let modifierKeys: [(flag: NSEvent.ModifierFlags, mask: UInt32, glyph: String)] = [
-        (.control, UInt32(controlKey), "⌃"), (.option, UInt32(optionKey), "⌥"),
-        (.shift, UInt32(shiftKey), "⇧"), (.command, UInt32(cmdKey), "⌘")
+    private static let modifierKeys: [
+        (flag: NSEvent.ModifierFlags, mask: UInt32, glyph: String, menu: SwiftUI.EventModifiers)
+    ] = [
+        (.control, UInt32(controlKey), "⌃", .control), (.option, UInt32(optionKey), "⌥", .option),
+        (.shift, UInt32(shiftKey), "⇧", .shift), (.command, UInt32(cmdKey), "⌘", .command)
     ]
 
     init(keyCode: UInt32, modifiers: UInt32) {
@@ -39,6 +42,43 @@ struct KeyCombo: Codable, Hashable, Sendable {
             return prefix + "F\(index + 1)"
         }
         return prefix + (Self.keyNames[Int(keyCode)] ?? "?")
+    }
+
+    var menuShortcut: KeyboardShortcut? {
+        guard isValid, let menuKey else { return nil }
+        var flags: SwiftUI.EventModifiers = []
+        for key in Self.modifierKeys where modifiers & key.mask != 0 { flags.insert(key.menu) }
+        return KeyboardShortcut(menuKey, modifiers: flags, localization: .custom)
+    }
+
+    private var menuKey: KeyEquivalent? {
+        let code = Int(keyCode)
+        if let index = Self.functionKeys.firstIndex(of: code) {
+            // AppKit's F1–F20 characters are consecutive, unlike the physical key codes.
+            let key = NSEvent.SpecialKey(rawValue: NSEvent.SpecialKey.f1.rawValue + index)
+            return KeyEquivalent(Character(key.unicodeScalar))
+        }
+        switch code {
+        case kVK_LeftArrow: return .leftArrow
+        case kVK_RightArrow: return .rightArrow
+        case kVK_UpArrow: return .upArrow
+        case kVK_DownArrow: return .downArrow
+        case kVK_Home: return .home
+        case kVK_End: return .end
+        case kVK_PageUp: return .pageUp
+        case kVK_PageDown: return .pageDown
+        case kVK_Tab: return .tab
+        case kVK_Space: return .space
+        case kVK_Return: return .return
+        case kVK_Delete: return .delete
+        case kVK_ForwardDelete: return .deleteForward
+        case kVK_Help: return KeyEquivalent(Character(NSEvent.SpecialKey.help.unicodeScalar))
+        case kVK_ANSI_KeypadEnter: return nil
+        default:
+            // Multi-character keypad labels must never become number-row shortcuts.
+            guard let name = Self.keyNames[code], name.count == 1 else { return nil }
+            return KeyEquivalent(Character(name.lowercased()))
+        }
     }
 
     private static let functionKeys = [

@@ -22,10 +22,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     let login = LoginItem()
     private let store = DisplayBindingStore(defaults: .standard)
     private var refreshTask: Task<Void, Never>?
-    private var actions = PointerActions()
     private lazy var feedbackPanel = FeedbackPanel()
     private let log = Logger(subsystem: "com.vidayu.PointerPing", category: "Actions")
-    private var attempts = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -36,7 +34,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         )
         _ = refresh()
         state.start { [weak self] action in self?.handle(action) }
-        log.notice("\(self.state.status, privacy: .public)")
+        let count = state.registration.values.filter { $0 == 0 }.count
+        log.notice("快捷键已就绪 \(count, privacy: .public)/\(PointerAction.defaults.count, privacy: .public)")
         for (action, status) in state.registration where status != 0 {
             log.error("Registration failed: \(action.title, privacy: .public), \(status)")
         }
@@ -123,17 +122,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ action: PointerAction) {
-        attempts += 1
         let inBackground = !NSApp.isActive
-        // Locating needs no display bindings. A move always uses a fresh, stable layout.
-        // After wake the first shortcut can arrive before the deferred refresh.
-        // SystemDisplays.read validates the current AppKit and Quartz bounds together.
-        let needsLayout = action != .locate
-        let layout = needsLayout ? refresh(retries: 0) : nil
-        let coordinates = layout?.coordinates
+        // The layout can change while the menu is open or before a deferred wake refresh.
+        if action != .locate { _ = refresh(retries: 0) }
+        let coordinates = state.layout?.coordinates
             ?? DisplayCoordinates(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
         var lastRead: CGPoint?
-        let result = actions.perform(action, in: layout, read: {
+        let result = state.perform(action, read: {
             let position = NSEvent.mouseLocation
             lastRead = position
             return coordinates.quartzPoint(fromAppKit: position)
@@ -144,8 +139,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                        preferences: state.highlights)
         feedbackPanel.present(feedback, pointer: lastRead)
         let message = action.message(for: result)
-        state.status = "第 \(attempts) 次 · \(state.shortcut(for: action)) · \(message)"
         // Report only the result, never cursor coordinates or other app identities.
-        log.notice("第 \(self.attempts) 次 · \(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
+        log.notice("\(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")
     }
 }

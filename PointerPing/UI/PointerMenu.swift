@@ -6,15 +6,27 @@ struct PointerMenu: View {
 
     var body: some View {
         Text("PointerPing")
-        ForEach(PointerAction.defaults, id: \.self) { action in
-            Text(verbatim: state.menuLabel(for: action))
+        Divider()
+        if let layout = state.layout {
+            ForEach(layout.bindings.entries, id: \.number) { entry in
+                let screen = try? layout.display(for: entry.uuid)
+                let name = screen?.isBuiltIn == true ? "内建显示器" : entry.name
+                let issue = layout.displays.contains { $0.uuid == entry.uuid } ? "身份冲突" : "离线"
+                command(.jump(entry.number), title: "跳到 \(entry.number) 号屏 · \(name)" +
+                        (screen == nil ? "（\(issue)）" : ""), enabled: screen != nil)
+            }
+            if layout.onlineNumbers.count < layout.displays.count {
+                Text("部分屏幕身份不明，请检查屏幕设置")
+            }
+        } else {
+            Text(verbatim: state.displayStatus)
         }
         Divider()
-        ForEach(state.screenRows, id: \.self) { row in Text(verbatim: row) }
+        command(.locate, title: "原地定位")
+        command(.goBack, title: "返回上次位置", enabled: state.hasReturnPoint)
         Divider()
-        Text(verbatim: state.status)
         if let error = state.storageError { Text(verbatim: error) }
-        Divider()
+        if let warning = state.pauseWarning { Text(verbatim: warning) }
         Button("设置…") {
             NSApp.activate()
             openSettings()
@@ -25,14 +37,26 @@ struct PointerMenu: View {
         Button("退出 PointerPing") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
-}
 
-extension PointerModel {
-    func menuLabel(for action: PointerAction) -> String {
-        let label = "\(shortcut(for: action))　\(action.title)"
-        if isPaused { return label }
-        guard let code = registration[action] else { return "\(label) · 未注册" }
-        return code == 0 ? label : "\(label) · 注册失败（\(code)）"
+    private func command(_ action: PointerAction, title: String, enabled: Bool = true) -> some View {
+        // Do not install a local equivalent when the global shortcut is unavailable.
+        let combo = state.preferences.shortcuts[action]
+        let registration = state.registration[action]
+        let active = !state.isPaused && state.recording == nil && registration == 0
+        let shortcut = active ? combo?.menuShortcut : nil
+        let label: String
+        if let combo, let registration, registration != 0 {
+            label = "\(title)  ⚠︎ \(combo.label) 注册失败"
+        } else if active, let combo, shortcut == nil {
+            label = "\(title)  \(combo.label)"
+        } else {
+            label = title
+        }
+        return Button { state.selectMenuAction(action) } label: {
+            Text(verbatim: label)
+        }
+        .keyboardShortcut(shortcut)
+        .disabled(!enabled)
     }
 }
 
@@ -72,27 +96,5 @@ extension DisplayLayout {
         bindings.entries.compactMap { entry in
             (try? display(for: entry.uuid)) == nil ? nil : entry.number
         }
-    }
-
-    var menuRows: [String] {
-        var rows = bindings.entries.map { entry in
-            let label = "\(entry.number) 号 · \(entry.name)"
-            do {
-                let screen = try display(for: entry.uuid)
-                let size = screen.bounds.size
-                return "\(label) · 在线 · \(Int(size.width)) × \(Int(size.height))"
-            } catch DisplayLayoutError.offline {
-                return "\(label) · 离线"
-            } catch {
-                return "\(label) · 身份冲突"
-            }
-        }
-        let unmatched = displays.count - onlineNumbers.count
-        if unmatched > 0 {
-            rows.append("屏幕身份不完整，暂缓分配新编号")
-        } else if bindings.entries.count > displays.count {
-            rows.append("离线屏保留编号，换接口后请核对")
-        }
-        return rows
     }
 }

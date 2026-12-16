@@ -26,7 +26,7 @@ struct SystemDisplays {
                   primary.frame.height - frame.maxY == bounds.minY else { return nil }
             screens.append(DisplaySnapshot(
                 id: id, uuid: identity(for: id), name: screen.localizedName,
-                bounds: bounds, scale: screen.backingScaleFactor
+                bounds: bounds, scale: screen.backingScaleFactor, isBuiltIn: CGDisplayIsBuiltin(id) != 0
             ))
         }
         return Self(screens: screens, primaryHeight: primary.frame.height)
