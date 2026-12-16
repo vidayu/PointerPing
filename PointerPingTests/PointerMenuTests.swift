@@ -150,6 +150,31 @@ final class PointerMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoreReturnsBlockedDigitToItsDisplayAndUpdatesLiveMenu() async throws {
+        let backend = FakeHotKeyBackend()
+        let state = try makeModel(backend)
+        state.start { _, _ in }
+        defer { state.stop() }
+        state.record(.locate)
+        state.capture(try XCTUnwrap(PointerAction.jump(4).defaultCombo))
+        backend.unavailable.insert(try XCTUnwrap(PointerAction.jump(5).defaultCombo))
+        state.layout = layout(count: 10)
+        state.record(.jump(10))
+        state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
+        let menu = try makeMenu(state)
+        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "4")
+        XCTAssertTrue(try item("跳到 4 号屏", in: menu).keyEquivalent.isEmpty)
+        XCTAssertEqual(try item("跳到 10 号屏", in: menu).keyEquivalent, "p")
+
+        XCTAssertTrue(state.restoreDefaultShortcuts())
+        await Task.yield()
+        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "0")
+        XCTAssertEqual(try item("跳到 4 号屏", in: menu).keyEquivalent, "4")
+        XCTAssertTrue(try item("跳到 5 号屏", in: menu).keyEquivalent.isEmpty)
+        XCTAssertTrue(try item("跳到 10 号屏", in: menu).keyEquivalent.isEmpty)
+    }
+
+    @MainActor
     func testActionMenuHasOneRowPerDisplayAndNativeShortcuts() async throws {
         let state = try makeModel(FakeHotKeyBackend())
         state.layout = layout()

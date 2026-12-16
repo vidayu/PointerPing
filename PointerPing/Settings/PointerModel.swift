@@ -114,6 +114,58 @@ final class PointerModel: ObservableObject {
         shortcutCombo(for: action)?.label ?? "未分配"
     }
 
+    var hasCustomShortcuts: Bool {
+        preferences.shortcuts.contains { $0.key.defaultCombo != $0.value }
+    }
+
+    @discardableResult
+    func restoreDefaultShortcuts() -> Bool {
+        guard hasCustomShortcuts else { return false }
+        cancelRecording()
+        var updated = preferences
+        updated.shortcuts = Preferences().shortcuts
+        // A custom combination can also block another screen's automatic digit.
+        // Leave unaffected keys alone, including any pre-existing OS conflicts.
+        let changes = shortcutActions.filter { candidate(for: $0) != $0.defaultCombo }
+            .map { (action: $0, combo: $0.defaultCombo) }
+        let active = onAction != nil && !isPaused
+        do {
+            guard try store.load() == preferences else {
+                shortcutError = "偏好已变化，请重新打开 PointerPing 后再试。"
+                return false
+            }
+            try store.save(updated) {
+                if active {
+                    try hotKeys.replaceBatch(changes)
+                } else if isPaused {
+                    for (_, combo) in changes {
+                        if let combo, hotKeys.probe(combo) != 0 {
+                            throw GlobalHotKeys.BatchFailure(combo: combo)
+                        }
+                    }
+                }
+            }
+            preferences = updated
+            var statuses = registration
+            for (action, combo) in changes {
+                statuses[action] = active && combo != nil ? 0 : nil
+            }
+            registration = statuses
+            storageError = nil
+            return true
+        } catch let failure as GlobalHotKeys.BatchFailure {
+            if failure.rollbackFailures.isEmpty {
+                shortcutError = "系统无法切换 \(failure.combo.label)，已保留原快捷键。"
+            } else {
+                registration.merge(failure.rollbackFailures) { _, code in code }
+                shortcutError = "已保留原设置，部分快捷键注册失败。请暂停后恢复快捷键。"
+            }
+        } catch {
+            shortcutError = "无法保存默认快捷键，已保留原设置。"
+        }
+        return false
+    }
+
     @discardableResult
     func swapNumbers(_ first: Int, _ second: Int) -> Bool {
         guard let layout, first != second else { return false }

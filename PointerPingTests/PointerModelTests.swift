@@ -190,6 +190,180 @@ final class PointerModelTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoreIsUnavailableAtDefaultsIncludingManuallyRestoredExtraDisplay() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        _ = try setUpScreens(4, on: model)
+        model.start { _, _ in }
+        defer { model.stop() }
+        XCTAssertFalse(model.hasCustomShortcuts)
+        XCTAssertFalse(model.restoreDefaultShortcuts())
+
+        model.record(.jump(4))
+        model.capture(custom)
+        XCTAssertTrue(model.hasCustomShortcuts)
+        model.record(.jump(4))
+        model.capture(try XCTUnwrap(PointerAction.jump(4).defaultCombo))
+        XCTAssertNil(model.shortcutError)
+        XCTAssertFalse(model.hasCustomShortcuts)
+    }
+
+    @MainActor
+    func testRestoreReassignsSwappedShortcutsToTheirOriginalActions() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        var actions: [PointerAction] = []
+        model.start { action, _ in actions.append(action) }
+        defer { model.stop() }
+        let first = try XCTUnwrap(PointerAction.jump(1).defaultCombo)
+        let locate = try XCTUnwrap(PointerAction.locate.defaultCombo)
+        model.record(.jump(1))
+        model.capture(custom)
+        model.record(.locate)
+        model.capture(first)
+        model.record(.jump(1))
+        model.capture(locate)
+        XCTAssertEqual(model.shortcutCombo(for: .jump(1)), locate)
+        XCTAssertEqual(model.shortcutCombo(for: .locate), first)
+        let previousID = try XCTUnwrap(backend.active[first])
+
+        XCTAssertTrue(model.restoreDefaultShortcuts())
+        XCTAssertFalse(model.hasCustomShortcuts)
+        XCTAssertNil(model.shortcutError)
+        backend.receive?(previousID, true)
+        XCTAssertTrue(actions.isEmpty)
+        backend.receive?(try XCTUnwrap(backend.active[first]), true)
+        backend.receive?(try XCTUnwrap(backend.active[locate]), true)
+        XCTAssertEqual(actions, [.jump(1), .locate])
+    }
+
+    @MainActor
+    func testRestoreConflictKeepsAllPreviousBindingsAndSavedShortcuts() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        _ = try setUpScreens(4, on: model)
+        var actions: [PointerAction] = []
+        model.start { action, _ in actions.append(action) }
+        defer { model.stop() }
+        let other = KeyCombo(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(optionKey | cmdKey))
+        model.record(.locate)
+        model.capture(custom)
+        model.record(.jump(4))
+        model.capture(other)
+        let before = model.preferences
+        let bindings = Set(backend.active.keys)
+        backend.unavailable.insert(try XCTUnwrap(PointerAction.jump(4).defaultCombo))
+
+        XCTAssertFalse(model.restoreDefaultShortcuts())
+        XCTAssertTrue(model.shortcutError?.contains("⌃⌘4") == true)
+        XCTAssertTrue(model.hasCustomShortcuts)
+        XCTAssertEqual(model.preferences, before)
+        XCTAssertEqual(try makeModel(backend).preferences, before)
+        XCTAssertEqual(Set(backend.active.keys), bindings)
+        backend.receive?(try XCTUnwrap(backend.active[custom]), true)
+        backend.receive?(try XCTUnwrap(backend.active[other]), true)
+        XCTAssertEqual(actions, [.locate, .jump(4)])
+
+        backend.unavailable.removeAll()
+        XCTAssertTrue(model.restoreDefaultShortcuts())
+        XCTAssertNil(model.shortcutError)
+    }
+
+    @MainActor
+    func testRestoreWhilePausedKeepsKeysInactiveUntilResume() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        var actions: [PointerAction] = []
+        model.start { action, _ in actions.append(action) }
+        defer { model.stop() }
+        model.record(.goBack)
+        model.capture(custom)
+        model.togglePause()
+        let back = try XCTUnwrap(PointerAction.goBack.defaultCombo)
+        backend.unavailable.insert(back)
+        XCTAssertFalse(model.restoreDefaultShortcuts())
+        XCTAssertTrue(backend.active.isEmpty)
+        XCTAssertEqual(model.shortcutCombo(for: .goBack), custom)
+        backend.unavailable.remove(back)
+        XCTAssertTrue(model.restoreDefaultShortcuts())
+        XCTAssertTrue(model.isPaused)
+        XCTAssertTrue(backend.active.isEmpty)
+        XCTAssertFalse(model.hasCustomShortcuts)
+        model.togglePause()
+        XCTAssertNil(backend.active[custom])
+        backend.receive?(try XCTUnwrap(backend.active[back]), true)
+        XCTAssertEqual(actions, [.goBack])
+    }
+
+    @MainActor
+    func testRestoreRollsBackPartialReleaseAndPreservesHeldKeys() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        var events: [PointerAction] = []
+        model.start { action, _ in events.append(action) }
+        defer { model.stop() }
+        let second = KeyCombo(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(optionKey | cmdKey))
+        model.record(.jump(1))
+        model.capture(custom)
+        model.record(.jump(2))
+        model.capture(second)
+        let original = model.preferences
+        let locate = try XCTUnwrap(PointerAction.locate.defaultCombo)
+        let held = try XCTUnwrap(backend.active[locate])
+        backend.receive?(held, true)
+        backend.removalFailure = try XCTUnwrap(backend.active[second])
+        XCTAssertFalse(model.restoreDefaultShortcuts())
+        XCTAssertEqual(model.preferences, original)
+        XCTAssertEqual(Set(backend.active.keys), Set(original.shortcuts.values))
+        backend.receive?(try XCTUnwrap(backend.active[custom]), true)
+        backend.removalFailure = nil
+        XCTAssertTrue(model.restoreDefaultShortcuts())
+        backend.receive?(held, true)
+        XCTAssertEqual(events, [.locate, .jump(1)])
+    }
+
+    @MainActor
+    func testRestoreIncludesOfflineAndTenthDisplayAndPreservesOtherPreferencesAcrossRestart() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        let store = try setUpScreens(10, on: model)
+        XCTAssertTrue(model.swapNumbers(1, 2))
+        let layout = try XCTUnwrap(model.layout)
+        model.layout = DisplayLayout(displays: layout.displays.filter { $0.id != 9 },
+                                     bindings: layout.bindings, primaryHeight: 600)
+        model.start { _, _ in }
+        let highlights = HighlightPreferences(automatic: false, color: .purple, duration: 1.2, style: .corners)
+        model.highlights = highlights
+        model.jumpDestination = .lastPosition
+        let ninth = try XCTUnwrap(PointerAction.jump(9).defaultCombo)
+        model.record(.jump(9))
+        model.capture(custom)
+        model.record(.jump(10))
+        model.capture(ninth)
+        XCTAssertEqual(model.shortcutCombo(for: .jump(10)), ninth)
+
+        XCTAssertTrue(model.restoreDefaultShortcuts())
+        for number in 1...9 {
+            let action = PointerAction.jump(number)
+            XCTAssertEqual(model.shortcutCombo(for: action), action.defaultCombo)
+            XCTAssertEqual(model.registration[action], noErr)
+        }
+        XCTAssertNil(model.shortcutCombo(for: .jump(10)))
+        XCTAssertNil(model.registration[.jump(10)])
+        XCTAssertNil(backend.active[custom])
+        XCTAssertEqual(model.layout?.bindings, layout.bindings)
+        model.stop()
+
+        let restarted = try makeModel(backend)
+        XCTAssertFalse(restarted.hasCustomShortcuts)
+        XCTAssertEqual(restarted.shortcutCombo(for: .jump(9)), ninth)
+        XCTAssertNil(restarted.shortcutCombo(for: .jump(10)))
+        XCTAssertEqual(restarted.highlights, highlights)
+        XCTAssertEqual(restarted.jumpDestination, .lastPosition)
+        XCTAssertEqual(try store.load(), layout.bindings)
+    }
+
+    @MainActor
     func testHotPlugRegistersOnlyNewNumbersAndKeepsHeldKeysAndOfflineBindings() async throws {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
