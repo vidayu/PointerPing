@@ -15,6 +15,66 @@ final class DisplayBindingStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    private func screen(_ id: CGDirectDisplayID, _ uuid: UUID, x: CGFloat,
+                        name: String = "Studio") -> DisplaySnapshot {
+        DisplaySnapshot(id: id, uuid: uuid, name: name,
+                        bounds: CGRect(x: x, y: 0, width: 1600, height: 900), scale: 1)
+    }
+
+    func testSwapPersistsAcrossRestartAndRearrangementWithoutRedirectingReturnPoint() throws {
+        let a = UUID(), b = UUID(), c = UUID()
+        let screens = [screen(1, a, x: 0), screen(2, b, x: 1600), screen(3, c, x: 3200)]
+        var bindings = DisplayBindings()
+        bindings.reconcile(with: screens)
+        let before = DisplayLayout(displays: screens, bindings: bindings, primaryHeight: 900)
+        let origin = try before.location(at: CGPoint(x: 120, y: 220))
+
+        XCTAssertTrue(bindings.swapNumbers(1, 2))
+        try makeStore().save(bindings)
+        var restored = try makeStore().load()
+        let rearranged = [screen(4, c, x: 0), screen(5, b, x: 1600), screen(6, a, x: 3200)]
+        restored.reconcile(with: rearranged)
+        XCTAssertEqual(restored.entries.map(\.uuid), [b, a, c])
+        let after = DisplayLayout(displays: rearranged, bindings: restored, primaryHeight: 900)
+        XCTAssertEqual(try after.center(of: 1), CGPoint(x: 2400, y: 450))
+        XCTAssertEqual(try after.center(of: 2), CGPoint(x: 4000, y: 450))
+        XCTAssertEqual(try after.point(for: origin), CGPoint(x: 3320, y: 220))
+    }
+
+    func testSwappingOfflineDisplayReservesItsNewNumberAndLabel() throws {
+        let a = UUID(), b = UUID(), c = UUID()
+        let online = screen(1, a, x: 0, name: "Main")
+        var bindings = DisplayBindings()
+        bindings.reconcile(with: [online, screen(2, b, x: 1600)])
+        bindings.reconcile(with: [online])
+        XCTAssertTrue(bindings.swapNumbers(2, 1))
+        let newScreen = screen(2, c, x: 1600)
+        bindings.reconcile(with: [online, newScreen])
+        XCTAssertEqual(bindings.entries, [
+            .init(number: 1, uuid: b, name: "Studio"),
+            .init(number: 2, uuid: a, name: "Main"),
+            .init(number: 3, uuid: c, name: "Studio")
+        ])
+        let offline = DisplayLayout(displays: [online, newScreen], bindings: bindings, primaryHeight: 900)
+        XCTAssertThrowsError(try offline.center(of: 1)) { error in
+            XCTAssertEqual(error as? DisplayLayoutError, .offline)
+        }
+        let reconnected = [online, newScreen, screen(9, b, x: -1600)]
+        bindings.reconcile(with: reconnected)
+        let after = DisplayLayout(displays: reconnected, bindings: bindings, primaryHeight: 900)
+        XCTAssertEqual(try after.center(of: 1), CGPoint(x: -800, y: 450))
+    }
+
+    func testSameOrUnassignedNumbersLeaveBindingsUnchanged() {
+        var bindings = DisplayBindings()
+        bindings.reconcile(with: [screen(1, UUID(), x: 0), screen(2, UUID(), x: 1600)])
+        let original = bindings
+        for (first, second) in [(1, 1), (0, 2), (1, -1), (3, 1), (2, 3)] {
+            XCTAssertFalse(bindings.swapNumbers(first, second))
+            XCTAssertEqual(bindings, original)
+        }
+    }
+
     func testRestartPreservesOfflineIdentityAndUpdatesNameOnReconnect() throws {
         let a = UUID(), b = UUID()
         let bounds = CGRect(x: 0, y: 0, width: 1600, height: 900)

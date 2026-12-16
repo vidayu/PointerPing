@@ -1,6 +1,6 @@
 import AppKit
 
-enum HighlightColor: String, CaseIterable {
+enum HighlightColor: String, CaseIterable, Codable {
     case blue = "蓝色", orange = "橙色", green = "绿色", purple = "紫色"
 
     var nsColor: NSColor {
@@ -13,7 +13,7 @@ enum HighlightColor: String, CaseIterable {
     }
 }
 
-struct HighlightPreferences: Equatable {
+struct HighlightPreferences: Equatable, Codable {
     static let durations: [TimeInterval] = [0.4, 0.6, 1.2]
 
     var automatic = true

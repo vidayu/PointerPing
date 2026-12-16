@@ -1,0 +1,53 @@
+import AppKit
+import Carbon.HIToolbox
+import XCTest
+
+final class KeyComboTests: XCTestCase {
+    func testRecordedFlagsNormalizeToCarbonAndRoundTrip() throws {
+        let recorded = KeyCombo(keyCode: UInt16(kVK_ANSI_K),
+                                flags: [.capsLock, .command, .option, .shift, .control, .numericPad, .function])
+        let expected = KeyCombo(keyCode: UInt32(kVK_ANSI_K),
+                                modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey))
+        XCTAssertEqual(Set([recorded, expected]).count, 1)
+        XCTAssertEqual(recorded.label, "⌃⌥⇧⌘K")
+        let data = try JSONEncoder().encode(recorded)
+        XCTAssertEqual(try JSONDecoder().decode(KeyCombo.self, from: data), expected)
+        XCTAssertTrue(recorded.isValid)
+    }
+
+    func testPlainTypingCancelModifiersAndUnknownCodesAreInvalid() {
+        let letter = UInt16(kVK_ANSI_A)
+        XCTAssertFalse(KeyCombo(keyCode: letter, flags: []).isValid)
+        XCTAssertFalse(KeyCombo(keyCode: letter, flags: [.shift, .capsLock]).isValid)
+        for code in [kVK_Escape, kVK_CapsLock, kVK_Function, kVK_Control, kVK_Option,
+                     kVK_Command, kVK_Shift, kVK_RightControl, kVK_RightOption,
+                     kVK_RightCommand, kVK_RightShift] {
+            XCTAssertFalse(KeyCombo(keyCode: UInt16(code), flags: .command).isValid)
+        }
+        XCTAssertFalse(KeyCombo(keyCode: UInt32.max, modifiers: UInt32(controlKey)).isValid)
+        XCTAssertFalse(KeyCombo(keyCode: UInt32(letter), modifiers: UInt32.max).isValid)
+    }
+
+    func testFunctionKeysAndModifiedSpecialKeys() {
+        let keys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+                    kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+        for (index, code) in keys.enumerated() {
+            let key = KeyCombo(keyCode: UInt16(code), flags: .function)
+            XCTAssertTrue(key.isValid)
+            XCTAssertEqual(key.label, "F\(index + 1)")
+        }
+        let arrow = KeyCombo(keyCode: UInt16(kVK_LeftArrow), flags: [.numericPad, .option])
+        XCTAssertTrue(arrow.isValid)
+        XCTAssertEqual(arrow.label, "⌥←")
+        XCTAssertEqual(KeyCombo(keyCode: UInt16(kVK_ANSI_Slash), flags: .control).label, "⌃/")
+    }
+
+    func testKeypadAndNumberRowRemainDistinct() {
+        let row = KeyCombo(keyCode: UInt16(kVK_ANSI_1), flags: [.control, .command])
+        let pad = KeyCombo(keyCode: UInt16(kVK_ANSI_Keypad1), flags: [.control, .command, .numericPad])
+        XCTAssertEqual(row, PointerAction.jump(1).defaultCombo)
+        XCTAssertTrue(pad.isValid)
+        XCTAssertNotEqual(pad, row)
+        XCTAssertNotEqual(pad.label, row.label)
+    }
+}

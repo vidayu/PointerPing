@@ -30,6 +30,19 @@ struct DisplayBindings: Codable, Equatable {
         entries = saved.sorted { $0.number < $1.number }
     }
 
+    // Only the display identities move. Each shortcut stays with its number.
+    @discardableResult
+    mutating func swapNumbers(_ first: Int, _ second: Int) -> Bool {
+        guard first != second,
+              let firstIndex = entries.firstIndex(where: { $0.number == first }),
+              let secondIndex = entries.firstIndex(where: { $0.number == second }) else { return false }
+        let a = entries[firstIndex]
+        let b = entries[secondIndex]
+        entries[firstIndex] = Entry(number: first, uuid: b.uuid, name: b.name)
+        entries[secondIndex] = Entry(number: second, uuid: a.uuid, name: a.name)
+        return true
+    }
+
     // A missing identity between two new displays would shift all later numbers.
     // Keep the entire saved mapping intact until a complete snapshot is available.
     @discardableResult

@@ -37,6 +37,16 @@ final class PointerActionTests: XCTestCase {
         })
     }
 
+    func testNewSessionCannotReturnToPreviousSessionsJumpOrigin() {
+        XCTAssertTrue(send(.jump(3)).moved)
+        XCTAssertNotNil(actions.returnPoint)
+        let landing = cursor
+        actions = PointerActions()
+        XCTAssertEqual(send(.goBack).failure, .noReturnPoint)
+        XCTAssertEqual(cursor, landing)
+        XCTAssertEqual(moves, [landing])
+    }
+
     func testRepeatedJumpManualMovementAndLocatePreserveSingleReturnPoint() {
         let start = cursor
         let center = CGPoint(x: 1500, y: 400)

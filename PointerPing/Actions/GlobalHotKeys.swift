@@ -1,97 +1,165 @@
 import Carbon.HIToolbox
 
-extension PointerAction {
-    var shortcut: String {
-        switch self {
-        case .jump(let number): "⌃⌘\(number)"
-        case .locate: "⌃⌘0"
-        case .goBack: "⌃⌘`"
-        }
-    }
-
-    var defaultKeyCode: UInt32? {
-        switch self {
-        case .jump(1): UInt32(kVK_ANSI_1)
-        case .jump(2): UInt32(kVK_ANSI_2)
-        case .jump(3): UInt32(kVK_ANSI_3)
-        case .jump: nil
-        case .locate: UInt32(kVK_ANSI_0)
-        case .goBack: UInt32(kVK_ANSI_Grave)
-        }
-    }
+@MainActor
+protocol HotKeyBackend: AnyObject {
+    func install(_ receive: @escaping @MainActor (UInt32, Bool) -> Void) -> OSStatus
+    func register(_ combo: KeyCombo, id: UInt32) -> OSStatus
+    func unregister(_ id: UInt32) -> OSStatus
+    func uninstallHandler()
 }
 
 @MainActor
 final class GlobalHotKeys {
-    // One application-wide handler. The C callback never borrows a Swift pointer.
-    private static var active: GlobalHotKeys?
-    private static let signature: OSType = 0x5050494E // PPIN
-    private var handler: EventHandlerRef?
-    private var registered: [UInt32: (action: PointerAction, ref: EventHotKeyRef)] = [:]
+    // Queued events from a retired binding must never match its replacement.
+    private static var nextID: UInt32 = 0
+    private let backend: any HotKeyBackend
+    private var registered: [PointerAction: (id: UInt32, combo: KeyCombo)] = [:]
+    private var pendingRemovals: Set<UInt32> = []
     private var pressed: Set<PointerAction> = []
     private var onPress: (@MainActor (PointerAction) -> Void)?
 
-    func start(onPress: @escaping @MainActor (PointerAction) -> Void) -> [PointerAction: OSStatus] {
-        func failure(_ status: OSStatus) -> [PointerAction: OSStatus] {
-            Dictionary(uniqueKeysWithValues: PointerAction.defaults.map { ($0, status) })
-        }
-        guard Self.active == nil else { return failure(OSStatus(eventHotKeyExistsErr)) }
+    init(backend: any HotKeyBackend = CarbonHotKeyBackend()) {
+        self.backend = backend
+    }
 
-        let target = GetApplicationEventTarget()
-        let events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
-            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+    func start(
+        _ bindings: [PointerAction: KeyCombo],
+        onPress: @escaping @MainActor (PointerAction) -> Void
+    ) -> [PointerAction: OSStatus] {
+        guard self.onPress == nil else {
+            return bindings.mapValues { _ in OSStatus(eventHotKeyExistsErr) }
         }
-        let install = InstallEventHandler(
-            target, { _, event, _ in GlobalHotKeys.handle(event) },
-            events.count, events, nil, &handler
-        )
-        guard install == noErr else { return failure(install) }
+        let status = backend.install { [weak self] id, isDown in
+            self?.receive(id, isDown: isDown)
+        }
+        guard status == noErr else { return bindings.mapValues { _ in status } }
 
-        // A conflict affects only the shortcut that failed to register.
+        // Keep the handler even if every initial combination is unavailable.
+        self.onPress = onPress
         var results: [PointerAction: OSStatus] = [:]
-        for action in PointerAction.defaults {
-            guard let code = action.defaultKeyCode else {
-                results[action] = OSStatus(paramErr)
-                continue
-            }
-            let id = EventHotKeyID(signature: Self.signature, id: code)
-            var ref: EventHotKeyRef?
-            let status = RegisterEventHotKey(
-                code, UInt32(controlKey | cmdKey), id, target, UInt32(kEventHotKeyExclusive), &ref
-            )
-            results[action] = status
-            if status == noErr, let ref {
-                registered[id.id] = (action, ref)
-            }
-        }
-        if registered.isEmpty {
-            stop()
-        } else {
-            self.onPress = onPress
-            Self.active = self
+        for (action, combo) in bindings {
+            results[action] = replace(action, with: combo)
         }
         return results
     }
 
-    func stop() {
-        for key in registered.values { UnregisterEventHotKey(key.ref) }
-        registered.removeAll()
-        if let handler { RemoveEventHandler(handler) }
-        handler = nil
+    func replace(_ action: PointerAction, with combo: KeyCombo) -> OSStatus {
+        guard onPress != nil else { return OSStatus(eventNotHandledErr) }
+        retryRemovals()
+        let previous = registered[action]
+        if previous?.combo == combo { return noErr }
+
+        let id = Self.newID()
+        let status = backend.register(combo, id: id)
+        guard status == noErr else { return status }
+
+        if let previous {
+            let removal = backend.unregister(previous.id)
+            guard removal == noErr else {
+                _ = retire(id)
+                return removal
+            }
+        }
+        registered[action] = (id, combo)
+        pressed.remove(action)
+        return noErr
+    }
+
+    // While paused, validate a combination without leaving a global binding behind.
+    func probe(_ combo: KeyCombo) -> OSStatus {
+        retryRemovals()
+        let id = Self.newID()
+        let status = backend.register(combo, id: id)
+        return status == noErr ? retire(id) : status
+    }
+
+    // Keep failed handles for another attempt. Their events no longer map to actions.
+    private func retire(_ id: UInt32) -> OSStatus {
+        let status = backend.unregister(id)
+        if status != noErr { pendingRemovals.insert(id) }
+        return status
+    }
+
+    private func retryRemovals() {
+        pendingRemovals = pendingRemovals.filter { backend.unregister($0) != noErr }
+    }
+
+    @discardableResult
+    func stop() -> Bool {
         onPress = nil
+        for binding in registered.values { _ = retire(binding.id) }
+        registered.removeAll()
         resetPressedKeys()
-        if Self.active === self { Self.active = nil }
+        retryRemovals()
+        backend.uninstallHandler()
+        return pendingRemovals.isEmpty
     }
 
     func resetPressedKeys() {
         pressed.removeAll()
     }
 
-    // Carbon may send multiple presses before the matching release.
-    func shouldTrigger(_ action: PointerAction, isDown: Bool) -> Bool {
-        if isDown { return pressed.insert(action).inserted }
-        pressed.remove(action)
-        return false
+    private static func newID() -> UInt32 {
+        nextID &+= 1
+        return nextID
+    }
+
+    private func receive(_ id: UInt32, isDown: Bool) {
+        guard let action = registered.first(where: { $0.value.id == id })?.key else { return }
+        if !isDown {
+            pressed.remove(action)
+        } else if pressed.insert(action).inserted {
+            onPress?(action)
+        }
+    }
+}
+
+@MainActor
+private final class CarbonHotKeyBackend: HotKeyBackend {
+    // One application-wide handler. The C callback never borrows a Swift pointer.
+    private static let signature: OSType = 0x5050494E // PPIN
+    private static var receive: (@MainActor (UInt32, Bool) -> Void)?
+    private var handler: EventHandlerRef?
+    private var refs: [UInt32: EventHotKeyRef] = [:]
+
+    func install(_ receive: @escaping @MainActor (UInt32, Bool) -> Void) -> OSStatus {
+        guard Self.receive == nil else { return OSStatus(eventHotKeyExistsErr) }
+        let events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
+        let status = InstallEventHandler(
+            GetApplicationEventTarget(), { _, event, _ in CarbonHotKeyBackend.handle(event) },
+            events.count, events, nil, &handler
+        )
+        if status == noErr { Self.receive = receive }
+        return status
+    }
+
+    func register(_ combo: KeyCombo, id: UInt32) -> OSStatus {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            combo.keyCode, combo.modifiers, EventHotKeyID(signature: Self.signature, id: id),
+            GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &ref
+        )
+        guard status == noErr else { return status }
+        guard let ref else { return OSStatus(paramErr) }
+        refs[id] = ref
+        return noErr
+    }
+
+    func unregister(_ id: UInt32) -> OSStatus {
+        guard let ref = refs[id] else { return OSStatus(paramErr) }
+        let status = UnregisterEventHotKey(ref)
+        if status == noErr { refs[id] = nil }
+        return status
+    }
+
+    func uninstallHandler() {
+        if let handler {
+            RemoveEventHandler(handler)
+            self.handler = nil
+            Self.receive = nil
+        }
     }
 
     private nonisolated static func handle(_ event: EventRef?) -> OSStatus {
@@ -104,11 +172,10 @@ final class GlobalHotKeys {
         let kind = GetEventKind(event)
         // The application event target dispatches hotkeys on the main thread.
         return MainActor.assumeIsolated {
-            guard status == noErr, id.signature == signature, let active,
-                  let key = active.registered[id.id] else { return OSStatus(eventNotHandledErr) }
-            if active.shouldTrigger(key.action, isDown: kind == kEventHotKeyPressed) {
-                active.onPress?(key.action)
+            guard status == noErr, id.signature == signature, let receive else {
+                return OSStatus(eventNotHandledErr)
             }
+            receive(id.id, kind == kEventHotKeyPressed)
             return noErr
         }
     }
