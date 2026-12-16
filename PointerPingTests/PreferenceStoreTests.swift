@@ -14,6 +14,35 @@ final class PreferenceStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testMissingOrUnknownStylePreservesExistingPreferences() throws {
+        let store = try makeStore()
+        XCTAssertEqual(try store.load().highlights.style, .focusRing)
+        var expected = Preferences()
+        expected.shortcuts[.locate] = KeyCombo(keyCode: 0, flags: [.option, .command])
+        expected.highlights = HighlightPreferences(automatic: false, color: .green, duration: 1.2)
+        let encoded = try JSONEncoder().encode(expected)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var highlights = try XCTUnwrap(fields["highlights"] as? [String: Any])
+        for style in [nil, "futureStyle"] {
+            highlights["style"] = style
+            fields["highlights"] = highlights
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            store.defaults.set(data, forKey: key)
+            XCTAssertEqual(try store.load(), expected)
+            XCTAssertEqual(store.defaults.data(forKey: key), data)
+        }
+    }
+
+    func testEachHighlightStyleRoundTrips() throws {
+        let store = try makeStore()
+        for style in HighlightStyle.allCases {
+            var preferences = Preferences()
+            preferences.highlights.style = style
+            try store.save(preferences)
+            XCTAssertEqual(try makeStore().load(), preferences)
+        }
+    }
+
     func testCorruptDataIsNotTreatedAsFirstLaunch() throws {
         let store = try makeStore()
         XCTAssertEqual(try store.load(), Preferences())

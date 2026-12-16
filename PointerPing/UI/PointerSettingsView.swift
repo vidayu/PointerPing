@@ -97,7 +97,22 @@ struct PointerSettingsView: View {
         Form {
             Section {
                 Toggle("跳屏和返回时自动高亮", isOn: $state.highlights.automatic)
-                LabeledContent("光圈颜色") {
+                LabeledContent("定位效果") {
+                    HStack(spacing: 12) {
+                        Picker("定位效果", selection: $state.highlights.style) {
+                            ForEach(HighlightStyle.allCases, id: \.self) { style in
+                                Text(style.title).tag(style)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                        Button("预览", systemImage: "play.fill") { state.trigger(.locate) }
+                            .buttonStyle(.bordered)
+                            .help("在当前指针位置预览高亮效果")
+                    }
+                }
+                LabeledContent("高亮颜色") {
                     HighlightColorOptions(selection: $state.highlights.color)
                 }
                 Picker("持续时间", selection: $state.highlights.duration) {
@@ -107,7 +122,7 @@ struct PointerSettingsView: View {
                 }
                 .pickerStyle(.segmented)
             } header: {
-                Text("光圈")
+                Text("指针高亮")
             } footer: {
                 Text("关闭自动高亮后，按 \(state.shortcut(for: .locate)) 仍能原地定位。")
             }
@@ -133,7 +148,7 @@ struct PointerSettingsView: View {
     }
 }
 
-// Native popup menus can tint template symbols. Draw the same colors as the ring directly.
+// Native popup menus can tint template symbols. Draw the highlight colors directly.
 struct HighlightColorOptions: View {
     @Binding var selection: HighlightColor
 

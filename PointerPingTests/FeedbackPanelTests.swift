@@ -15,13 +15,13 @@ private final class OffscreenPanel: FeedbackPanel {
 
 final class FeedbackPanelTests: XCTestCase {
     @MainActor
-    func testOnlyLatestRingDismissesAfterItsOwnDuration() async throws {
+    func testOnlyLatestHighlightDismissesAfterItsOwnDuration() async throws {
         let panel = OffscreenPanel()
         let fast = HighlightPreferences(duration: 0.4)
-        let slow = HighlightPreferences(duration: 1.2)
-        panel.present(.ring(center: .zero, preferences: fast))
+        let slow = HighlightPreferences(duration: 1.2, style: .corners)
+        panel.present(.highlight(center: .zero, preferences: fast))
         await Task.yield()
-        panel.present(.ring(center: CGPoint(x: 240, y: 180), preferences: slow))
+        panel.present(.highlight(center: CGPoint(x: 240, y: 180), preferences: slow))
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(panel.dismissals, 0)
         try await Task.sleep(for: .milliseconds(800))
@@ -42,16 +42,16 @@ final class FeedbackPanelTests: XCTestCase {
     }
 
     @MainActor
-    func testNewRingReplacesOldAnimationAtExactEdgePoint() async throws {
+    func testClassicReplacesDefaultHighlightAtExactEdgePoint() async throws {
         let panel = OffscreenPanel()
         defer { panel.dismiss() }
-        panel.present(.ring(center: CGPoint(x: 200, y: 160), preferences: HighlightPreferences()))
+        panel.present(.highlight(center: CGPoint(x: 200, y: 160), preferences: HighlightPreferences()))
         let canvas = try XCTUnwrap(panel.contentView?.layer)
         let pulse = try XCTUnwrap(canvas.sublayers?.first { $0.animation(forKey: "ping") != nil })
         XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, 0.6)
         let center = CGPoint(x: -0.5, y: 1.25)
-        let settings = HighlightPreferences(color: .orange, duration: 1.2)
-        panel.present(.ring(center: center, preferences: settings))
+        let settings = HighlightPreferences(color: .orange, duration: 1.2, style: .classic)
+        panel.present(.highlight(center: center, preferences: settings))
         XCTAssertEqual(pulse.animationKeys(), ["ping"])
         XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, 1.2)
         XCTAssertEqual(pulse.position.x + panel.frame.minX, center.x)
@@ -59,8 +59,52 @@ final class FeedbackPanelTests: XCTestCase {
         let strokes = try XCTUnwrap(pulse.sublayers as? [CAShapeLayer])
         XCTAssertEqual(strokes.count, 3)
         XCTAssertEqual(strokes.last?.strokeColor, NSColor.systemOrange.cgColor)
+        let animation = try XCTUnwrap(pulse.animation(forKey: "ping") as? CAAnimationGroup)
+        let grow = try XCTUnwrap(animation.animations?.first as? CABasicAnimation)
+        XCTAssertEqual(grow.keyPath, "transform.scale")
+        XCTAssertEqual(grow.fromValue as? Double, 0.26)
+        XCTAssertEqual(grow.toValue as? Int, 1)
         panel.present(.none)
         XCTAssertTrue(pulse.animationKeys()?.isEmpty ?? true)
+        XCTAssertTrue(pulse.sublayers?.isEmpty ?? true)
+    }
+
+    @MainActor
+    func testInwardEffectsStayCenteredAndReplaceAllPreviousStrokes() async throws {
+        let panel = OffscreenPanel()
+        defer { panel.dismiss() }
+        let center = CGPoint(x: -512.5, y: 112.25)
+        panel.present(.highlight(center: center, preferences: HighlightPreferences(style: .classic)))
+        let canvas = try XCTUnwrap(panel.contentView?.layer)
+        let pulse = try XCTUnwrap(canvas.sublayers?.first { $0.animation(forKey: "ping") != nil })
+        for style in [HighlightStyle.corners, .focusRing] {
+            let settings = HighlightPreferences(color: .purple, duration: 0.4, style: style)
+            panel.present(.highlight(center: center, preferences: settings))
+            XCTAssertEqual(pulse.sublayers?.count, 1)
+            XCTAssertEqual(pulse.animationKeys(), ["ping"])
+            let fade = try XCTUnwrap(pulse.animation(forKey: "ping") as? CAKeyframeAnimation)
+            XCTAssertEqual(fade.duration, settings.duration)
+            XCTAssertEqual(fade.values as? [Int], [0, 1, 1, 0])
+            let shape = try XCTUnwrap(pulse.sublayers?.first as? CAShapeLayer)
+            XCTAssertEqual(shape.strokeColor, NSColor.systemPurple.cgColor)
+            let motion = try XCTUnwrap(shape.animation(forKey: "contract") as? CABasicAnimation)
+            XCTAssertEqual(motion.keyPath, "path")
+            let start = try XCTUnwrap(motion.fromValue) as! CGPath
+            let end = try XCTUnwrap(shape.path)
+            XCTAssertGreaterThan(start.boundingBoxOfPath.width, end.boundingBoxOfPath.width)
+            for path in [start, end] {
+                let box = path.boundingBoxOfPath
+                XCTAssertEqual(box.midX, pulse.bounds.midX)
+                XCTAssertEqual(box.midY, pulse.bounds.midY)
+                XCTAssertEqual(box.width, box.height)
+                var parts = 0
+                path.applyWithBlock { if $0.pointee.type == .moveToPoint { parts += 1 } }
+                XCTAssertEqual(parts, style == .corners ? 4 : 1)
+            }
+            XCTAssertEqual(shape.fillColor == nil, style == .corners)
+            XCTAssertEqual(pulse.position.x + panel.frame.minX, center.x)
+            XCTAssertEqual(pulse.position.y + panel.frame.minY, center.y)
+        }
     }
 
     @MainActor
@@ -87,12 +131,12 @@ final class FeedbackPanelTests: XCTestCase {
     }
 
     @MainActor
-    func testNoticeReplacesRingAndStaysInsideVisibleScreen() async throws {
+    func testNoticeReplacesHighlightAndStaysInsideVisibleScreen() async throws {
         guard let screen = NSScreen.screens.first else { throw XCTSkip("No screen available") }
         let panel = OffscreenPanel()
         defer { panel.dismiss() }
         let edge = CGPoint(x: screen.frame.minX + 1, y: screen.frame.maxY - 1)
-        let ring = PointerFeedback.ring(center: edge, preferences: HighlightPreferences())
+        let ring = PointerFeedback.highlight(center: edge, preferences: HighlightPreferences())
         panel.present(ring)
         let canvas = try XCTUnwrap(panel.contentView)
         let pulse = try XCTUnwrap(canvas.layer?.sublayers?.first { $0.animation(forKey: "ping") != nil })
