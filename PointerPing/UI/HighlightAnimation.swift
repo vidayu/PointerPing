@@ -2,30 +2,55 @@ import AppKit
 import QuartzCore
 
 @MainActor
-extension HighlightStyle {
-    func animate(on pulse: CALayer, color: NSColor, duration: TimeInterval) {
-        let bounds = pulse.bounds
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        // Interpolate paths so the strokes and corner lengths stay constant as they close in.
-        let shape: CAShapeLayer
-        let start: CGPath
-        switch self {
-        case .focusRing:
-            start = circle(center, radius: 58)
-            shape = stroke(circle(center, radius: 26), on: pulse, width: 1.8, color: color)
+final class HighlightAnimation {
+    // The canvas has a fixed size for the lifetime of its panel. Only the selected
+    // style's strokes are attached, and they stay attached between presentations.
+    private struct Artwork {
+        let strokes: [CAShapeLayer]
+        let accent: CAShapeLayer
+        let start: CGPath?
+    }
+
+    let layer = CALayer()
+    private var cache: [HighlightStyle: Artwork] = [:]
+    private var activeStroke: CAShapeLayer?
+
+    init(diameter: CGFloat) {
+        layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        layer.opacity = 0
+    }
+
+    func stop() {
+        // Removing the opacity animation restores zero opacity, even for a notice.
+        layer.removeAnimation(forKey: "ping")
+        activeStroke?.removeAnimation(forKey: "contract")
+    }
+
+    func play(_ preferences: HighlightPreferences, at point: CGPoint, scale: CGFloat) {
+        layer.position = point
+        layer.contentsScale = scale
+        let artwork = artwork(for: preferences.style)
+        let shape = artwork.accent
+        if activeStroke !== shape {
+            layer.sublayers = artwork.strokes
+            activeStroke = shape
+        }
+        for stroke in artwork.strokes where stroke.contentsScale != scale {
+            stroke.contentsScale = scale
+        }
+        let color = preferences.color.nsColor
+        shape.strokeColor = color.cgColor
+        if preferences.style == .focusRing {
             shape.fillColor = color.withAlphaComponent(0.07).cgColor
             shape.shadowColor = color.cgColor
-            shape.shadowOpacity = 0.5
-            shape.shadowRadius = 3
-            shape.shadowOffset = .zero
-        case .corners:
-            start = brackets(center, offset: 54)
-            shape = stroke(brackets(center, offset: 23), on: pulse, width: 2.8, color: color)
-            shape.lineCap = .round
-        case .classic:
-            expandRing(on: pulse, color: color, duration: duration)
+        }
+
+        let duration = preferences.duration
+        guard let start = artwork.start else {
+            expandRing(duration: duration)
             return
         }
+        // Interpolate paths so the strokes and corner lengths stay constant as they close in.
         let contract = CABasicAnimation(keyPath: "path")
         contract.fromValue = start
         contract.toValue = shape.path
@@ -37,20 +62,45 @@ extension HighlightStyle {
         fade.values = [0, 1, 1, 0]
         fade.keyTimes = [0, 0.07, 0.56, 1]
         fade.duration = duration
-        pulse.add(fade, forKey: "ping")
+        layer.add(fade, forKey: "ping")
     }
 
-    @discardableResult
-    private func stroke(_ path: CGPath, on pulse: CALayer, width: CGFloat, color: NSColor) -> CAShapeLayer {
-        let layer = CAShapeLayer()
-        layer.frame = pulse.bounds
-        layer.contentsScale = pulse.contentsScale
-        layer.path = path
-        layer.fillColor = nil
-        layer.lineWidth = width
-        layer.strokeColor = color.cgColor
-        pulse.addSublayer(layer)
-        return layer
+    private func artwork(for style: HighlightStyle) -> Artwork {
+        if let cached = cache[style] { return cached }
+        let bounds = layer.bounds
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        func stroke(_ path: CGPath, width: CGFloat) -> CAShapeLayer {
+            let shape = CAShapeLayer()
+            shape.frame = bounds
+            shape.path = path
+            shape.fillColor = nil
+            shape.lineWidth = width
+            return shape
+        }
+
+        let artwork: Artwork
+        switch style {
+        case .focusRing:
+            let ring = stroke(circle(center, radius: 26), width: 1.8)
+            ring.shadowOpacity = 0.5
+            ring.shadowRadius = 3
+            ring.shadowOffset = .zero
+            artwork = Artwork(strokes: [ring], accent: ring, start: circle(center, radius: 58))
+        case .corners:
+            let corners = stroke(brackets(center, offset: 23), width: 2.8)
+            corners.lineCap = .round
+            artwork = Artwork(strokes: [corners], accent: corners, start: brackets(center, offset: 54))
+        case .classic:
+            let path = CGPath(ellipseIn: bounds.insetBy(dx: 6, dy: 6), transform: nil)
+            let outer = stroke(path, width: 9)
+            outer.strokeColor = NSColor.black.withAlphaComponent(0.6).cgColor
+            let inner = stroke(path, width: 7)
+            inner.strokeColor = NSColor.white.cgColor
+            let ring = stroke(path, width: 5)
+            artwork = Artwork(strokes: [outer, inner, ring], accent: ring, start: nil)
+        }
+        cache[style] = artwork
+        return artwork
     }
 
     private func circle(_ center: CGPoint, radius: CGFloat) -> CGPath {
@@ -72,12 +122,7 @@ extension HighlightStyle {
         return path
     }
 
-    private func expandRing(on pulse: CALayer, color: NSColor, duration: TimeInterval) {
-        let path = CGPath(ellipseIn: pulse.bounds.insetBy(dx: 6, dy: 6), transform: nil)
-        stroke(path, on: pulse, width: 9, color: .black.withAlphaComponent(0.6))
-        stroke(path, on: pulse, width: 7, color: .white)
-        stroke(path, on: pulse, width: 5, color: color)
-
+    private func expandRing(duration: TimeInterval) {
         let grow = CABasicAnimation(keyPath: "transform.scale")
         grow.duration = duration
         grow.fromValue = 0.26
@@ -90,6 +135,6 @@ extension HighlightStyle {
         animation.animations = [grow, fade]
         animation.duration = duration
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        pulse.add(animation, forKey: "ping")
+        layer.add(animation, forKey: "ping")
     }
 }

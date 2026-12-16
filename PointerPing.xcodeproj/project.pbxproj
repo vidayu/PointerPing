@@ -27,6 +27,7 @@
 				UI/DirectionPanel.swift,
 				UI/DisplaySwapList.swift,
 				UI/FeedbackPanel.swift,
+				UI/FeedbackPresenter.swift,
 				UI/HighlightAnimation.swift,
 				UI/PointerFeedback.swift,
 				UI/PointerMenu.swift,

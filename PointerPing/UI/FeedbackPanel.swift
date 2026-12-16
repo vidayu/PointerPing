@@ -6,8 +6,9 @@ class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    init(diameter: CGFloat) {
-        let rect = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+    init(diameter: CGFloat, center: CGPoint? = nil) {
+        let origin = center.map { CGPoint(x: $0.x - diameter / 2, y: $0.y - diameter / 2) } ?? .zero
+        let rect = CGRect(origin: origin, size: CGSize(width: diameter, height: diameter))
         super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isOpaque = false
@@ -20,7 +21,7 @@ class OverlayPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                               .canJoinAllApplications, .ignoresCycle]
 
-        contentView = NSView(frame: rect)
+        contentView = NSView(frame: CGRect(origin: .zero, size: rect.size))
         contentView?.wantsLayer = true
     }
 
@@ -31,17 +32,16 @@ class OverlayPanel: NSPanel {
 }
 
 class FeedbackPanel: OverlayPanel {
-    private let pulse = CALayer()
+    private let highlight: HighlightAnimation
     private let notice = NoticeView()
     private var sequence = FeedbackSequence()
     private var dismissal: Task<Void, Never>?
     private(set) var directionPanels: [DirectionPanel] = []
 
-    override init(diameter: CGFloat = 160) {
-        super.init(diameter: diameter)
-        pulse.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        pulse.opacity = 0
-        contentView?.layer?.addSublayer(pulse)
+    override init(diameter: CGFloat = 160, center: CGPoint? = nil) {
+        highlight = HighlightAnimation(diameter: diameter)
+        super.init(diameter: diameter, center: center)
+        contentView?.layer?.addSublayer(highlight.layer)
         notice.isHidden = true
         contentView?.addSubview(notice)
     }
@@ -51,6 +51,7 @@ class FeedbackPanel: OverlayPanel {
     }
 
     func dismiss() {
+        guard dismissal != nil else { return }
         present(.none)
     }
 
@@ -61,8 +62,7 @@ class FeedbackPanel: OverlayPanel {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        pulse.removeAllAnimations()
-        pulse.sublayers = nil
+        highlight.stop()
         notice.layer?.removeAllAnimations()
         notice.isHidden = true
         if isVisible { orderOut(nil) }
@@ -76,12 +76,11 @@ class FeedbackPanel: OverlayPanel {
             return
         case .highlight(let center, let preferences):
             duration = preferences.duration
-            let size = pulse.bounds.size
+            let size = highlight.layer.bounds.size
             let origin = CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2)
             setFrame(CGRect(origin: origin, size: size), display: false)
-            pulse.position = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
-            pulse.contentsScale = backingScaleFactor
-            preferences.style.animate(on: pulse, color: preferences.color.nsColor, duration: duration)
+            let localCenter = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
+            highlight.play(preferences, at: localCenter, scale: backingScaleFactor)
             for hint in directions {
                 let arrow = DirectionPanel(hint: hint, preferences: preferences)
                 directionPanels.append(arrow)
