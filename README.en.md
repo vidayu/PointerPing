@@ -10,9 +10,9 @@
 
 Press <kbd>⌃⌘0</kbd> and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
 
-> **[Download v0.2.0 Beta 1](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.1)** · **[Build Beta 2 from source](#build-from-source)**
+> **[Download v0.2.0 Beta 2](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.2)** (pre-release) · [All releases](https://github.com/vidayu/PointerPing/releases)
 >
-> This guide covers the **v0.2.0 Beta 2 candidate** on `main`, which has not been released yet. Beta 1 already includes directional arrows and per-display memory. Beta 2 adds the soft ring and edge lighting shown above, shortcuts for displays 4 and up, offline display removal, and a shortcut reset option.
+> Beta 2 adds the soft ring and edge lighting shown above. You can now assign shortcuts to displays 4 and up, remove offline displays, and restore default shortcuts.
 
 ## Install
 
@@ -20,11 +20,11 @@ Requires **macOS 14 or later**. The DMG includes Apple Silicon and Intel builds.
 
 Beta builds use ad hoc signing and have not been notarized by Apple. macOS may block the first launch. Check that you trust the source and read [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
-1. Choose a version on [GitHub Releases](https://github.com/vidayu/PointerPing/releases). Download the `.dmg` and matching `.dmg.sha256` files from **Assets**.
-2. Save both files in the same folder. Open Terminal there and verify the download. For Beta 1, run the command below. Proceed only if it prints `OK`.
+1. Download the [Beta 2 DMG](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg) and its [SHA-256 checksum](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg.sha256) to the same folder.
+2. Open Terminal in that folder and run the command below. Proceed only if it prints `OK`.
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0-beta.1.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.0-beta.2.dmg.sha256
    ```
 
 3. Quit any running copy of PointerPing from the menu bar. Open the DMG, drag **PointerPing** into **Applications**, eject the DMG, then launch the app from Applications.
@@ -67,21 +67,21 @@ Click the pointer icon in the menu bar and choose **Settings** (设置…).
 <details>
 <summary>Why doesn’t my new display have a shortcut?</summary>
 
-Beta 1 can jump to displays 4 and up from the menu. Beta 2 tries to register <kbd>⌃⌘4</kbd> through <kbd>⌃⌘9</kbd> for the corresponding displays. If a combination is taken or the display number is 10 or higher, click **Unassigned** (未分配) in Shortcuts to record one.
+PointerPing tries to register <kbd>⌃⌘4</kbd> through <kbd>⌃⌘9</kbd> for the corresponding displays. If a combination is taken or the display number is 10 or higher, click **Unassigned** (未分配) in Shortcuts to record one. You can also jump to the display from the menu bar.
 
 </details>
 
 <details>
 <summary>How do I remove a display I no longer use?</summary>
 
-A disconnected display keeps its number and shortcut. In Beta 2, hover over an offline row and click the trash icon, or right-click and choose **Remove offline display** (移除离线屏幕…). Confirming clears its saved position and any return point on that display. Other displays keep their numbers. Shortcuts for 1–3 stay assigned. Higher numbers release their shortcuts. Reconnecting the removed display assigns it the lowest available number.
+A disconnected display keeps its number and shortcut. In **Settings → Displays** (设置 → 屏幕), hover over an offline row and click the trash icon, or right-click and choose **Remove offline display** (移除离线屏幕…). Confirming clears its saved position and any return point on that display. Other displays keep their numbers. Shortcuts for 1–3 stay assigned. Higher numbers release their shortcuts. Reconnecting the removed display assigns it the lowest available number.
 
 </details>
 
 <details>
 <summary>How do I resolve a conflict or reset my shortcuts?</summary>
 
-Choose another combination in Shortcuts. Some menu shortcuts in other apps can go undetected. In Beta 2, click **Restore default shortcuts** (恢复默认快捷键…) and confirm to reset all shortcuts. Displays 10 and up become unassigned. Display numbers and other preferences stay intact. If macOS rejects a replacement, PointerPing keeps your previous settings.
+Choose another combination in Shortcuts. Some menu shortcuts in other apps can go undetected. Click **Restore default shortcuts** (恢复默认快捷键…) and confirm to reset all shortcuts. Displays 10 and up become unassigned. Display numbers and other preferences stay intact. If macOS rejects a replacement, PointerPing keeps your previous settings.
 
 </details>
 

@@ -10,9 +10,9 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 
 按 <kbd>⌃⌘0</kbd>，指针周围会亮起一圈柔光。如果你正在看另一块屏幕，沿着屏幕边缘的箭头就能找到指针。高亮期间可以照常点击和滚动。
 
-> **[下载 v0.2.0 Beta 1](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.1)** · **[从源码体验 Beta 2](#从源码构建)**
+> **[下载 v0.2.0 Beta 2](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.2)**（预发布版） · [全部版本](https://github.com/vidayu/PointerPing/releases)
 >
-> 本文介绍 `main` 上的 **v0.2.0 Beta 2 候选版**，尚未发布。Beta 1 已支持跨屏箭头和每屏位置记忆。Beta 2 新增了图中的柔光与边缘光带，支持为 4 号及以上屏幕分配快捷键、移除离线屏幕和恢复默认快捷键。
+> Beta 2 新增了图中的柔光与边缘光带。现在可以为 4 号及以上屏幕分配快捷键、移除离线屏幕，或一键恢复默认快捷键。
 
 ## 安装
 
@@ -20,11 +20,11 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 
 测试版使用本地签名（ad hoc），未经 Apple 公证。macOS 可能阻止首次打开。请先确认来源可信，并参考 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
 
-1. 在 [GitHub Releases](https://github.com/vidayu/PointerPing/releases) 选择版本，从 **Assets** 下载 `.dmg` 和同名的 `.dmg.sha256` 文件。
-2. 将两份文件放在同一目录，在该目录打开终端。以 Beta 1 为例，运行以下命令，确认结果为 `OK`。校验失败请勿安装。
+1. 下载 [Beta 2 安装包](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg) 和 [SHA-256 校验文件](https://github.com/vidayu/PointerPing/releases/download/v0.2.0-beta.2/PointerPing-0.2.0-beta.2.dmg.sha256)，放在同一目录。
+2. 在该目录打开终端，运行以下命令。确认结果为 `OK` 后再安装。
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0-beta.1.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.0-beta.2.dmg.sha256
    ```
 
 3. 如果已在运行 PointerPing，先从菜单栏退出。打开 DMG，将 **PointerPing** 拖入「应用程序」，推出 DMG 后从「应用程序」启动。
@@ -67,21 +67,21 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 <details>
 <summary>新接入的显示器没有快捷键怎么办？</summary>
 
-Beta 1 可以从菜单跳到第 4 块及以后的屏幕。Beta 2 会尝试为 4～9 号屏注册 <kbd>⌃⌘4</kbd> 至 <kbd>⌃⌘9</kbd>。若组合已被占用，或编号为 10 及以上，请在「快捷键」中点击对应行的「未分配」录制。
+PointerPing 会尝试为 4～9 号屏注册 <kbd>⌃⌘4</kbd> 至 <kbd>⌃⌘9</kbd>。若组合已被占用，或编号为 10 及以上，请在「快捷键」中点击对应行的「未分配」录制。也可以直接从菜单栏跳到该屏幕。
 
 </details>
 
 <details>
 <summary>怎样清理不再使用的屏幕？</summary>
 
-断开显示器会保留编号和快捷键。Beta 2 中，将指针移到离线屏幕所在行并点击垃圾桶，或右键选择「移除离线屏幕…」。确认后，该屏的记忆点和相关返回点会清空，其他屏幕的编号不变。1～3 号的快捷键保留，4 号及以上的快捷键释放。再次接入时按新屏处理，优先分配最小空闲编号。
+断开显示器会保留编号和快捷键。在「设置 → 屏幕」中，将指针移到离线屏幕所在行并点击垃圾桶，或右键选择「移除离线屏幕…」。确认后，该屏的记忆点和相关返回点会清空，其他屏幕的编号不变。1～3 号的快捷键保留，4 号及以上的快捷键释放。再次接入时按新屏处理，优先分配最小空闲编号。
 
 </details>
 
 <details>
 <summary>快捷键冲突或想恢复默认设置怎么办？</summary>
 
-在「快捷键」中为冲突的操作换一个组合。其他应用的菜单快捷键可能无法自动检测。Beta 2 中，点击「恢复默认快捷键…」并确认，即可重置全部快捷键。10 号及以上屏幕恢复为「未分配」，屏幕编号和其他偏好保持不变。若系统拒绝注册要恢复的组合，原设置会保留。
+在「快捷键」中为冲突的操作换一个组合。其他应用的菜单快捷键可能无法自动检测。点击「恢复默认快捷键…」并确认，即可重置全部快捷键。10 号及以上屏幕恢复为「未分配」，屏幕编号和其他偏好保持不变。若系统拒绝注册要恢复的组合，原设置会保留。
 
 </details>
 
