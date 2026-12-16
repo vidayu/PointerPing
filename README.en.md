@@ -1,0 +1,135 @@
+<img align="right" src="./PointerPing/Assets.xcassets/AppIcon.appiconset/256.png" width="96" height="96" alt="">
+
+# PointerPing
+
+[简体中文](./README.md) · English　|　[Install](#install) · [Shortcuts](#default-shortcuts) · [Build from source](#build-from-source) · [MIT](./LICENSE)
+
+**Find it. Jump there. Jump back.** PointerPing is a macOS menu bar app that helps you find your mouse pointer, move it to a specific display, and return to where you left off. Keyboard focus stays in the original window so you can keep typing.
+
+![Three-display example. A ring highlights the pointer on the center display. The arrows on the displays to either side point toward it.](./assets/locate.svg)
+
+Press <kbd>⌃⌘0</kbd> and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
+
+> **[Download v0.2.0 Beta 1](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0-beta.1)** · **[Build Beta 2 from source](#build-from-source)**
+>
+> This guide covers the **v0.2.0 Beta 2 candidate** on `main`, which has not been released yet. Beta 1 already includes directional arrows and per-display memory. Beta 2 adds the soft ring and edge lighting shown above, shortcuts for displays 4 and up, offline display removal, and a shortcut reset option.
+
+## Install
+
+Requires **macOS 14 or later**. The DMG includes Apple Silicon and Intel builds. Only Apple Silicon has been tested on hardware. The app interface is in Simplified Chinese.
+
+Beta builds use ad hoc signing and have not been notarized by Apple. macOS may block the first launch. Check that you trust the source and read [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
+
+1. Choose a version on [GitHub Releases](https://github.com/vidayu/PointerPing/releases). Download the `.dmg` and matching `.dmg.sha256` files from **Assets**.
+2. Save both files in the same folder. Open Terminal there and verify the download. For Beta 1, run the command below. Proceed only if it prints `OK`.
+
+   ```sh
+   shasum -a 256 -c PointerPing-0.2.0-beta.1.dmg.sha256
+   ```
+
+3. Quit any running copy of PointerPing from the menu bar. Open the DMG, drag **PointerPing** into **Applications**, eject the DMG, then launch the app from Applications.
+4. Look for the pointer icon in the menu bar. Press <kbd>⌃⌘0</kbd> to try it.
+
+## Default shortcuts
+
+<kbd>⌃</kbd> means Control and <kbd>⌘</kbd> means Command. Holding a shortcut triggers it once.
+
+| Action | Shortcut | What happens |
+| --- | --- | --- |
+| Locate | <kbd>⌃⌘0</kbd> | Highlights the pointer in place and shows directions on other extended displays. |
+| Jump | <kbd>⌃⌘1</kbd>, <kbd>⌃⌘2</kbd>, <kbd>⌃⌘3</kbd> | Moves the pointer to the center of the numbered display by default. |
+| Go back | <kbd>⌃⌘&#96;</kbd> | Returns to the start of the last jump. The backtick key is usually to the left of 1. |
+
+On a single display, press <kbd>⌃⌘0</kbd> to find the pointer in place or use that display’s number shortcut to bring it back to the center.
+
+All three actions are also available from the menu bar, even when shortcuts are paused (暂停快捷键). Only the Locate shortcut shows directions on other displays. Locating from the menu or previewing a style highlights the pointer alone.
+
+### Take a quick detour
+
+While writing code on display 1, point to the line you’re reading and press <kbd>⌃⌘3</kbd> to scroll through a document on display 3. Press <kbd>⌃⌘&#96;</kbd> to return to that line. PointerPing saves the starting position automatically.
+
+Only a jump that moves the pointer updates the return point. Moving by hand, locating the pointer, or jumping to the same spot leaves it intact. **A successful return clears it.** If the original display is offline, reconnect it and try again. A jump from the menu starts at the menu item you clicked.
+
+### Work back and forth between displays
+
+In **Settings → General → Jump destination** (设置 → 通用 → 跳转落点), select **Last position** (上次离开的位置). Press <kbd>⌃⌘3</kbd> to jump from your editor on display 1 to the document on display 3. Point at a paragraph, then press <kbd>⌃⌘1</kbd> to return to your editor. The next time you press <kbd>⌃⌘3</kbd>, the pointer lands where you left it on display 3.
+
+PointerPing remembers one position per display. Only a successful keyboard jump to a different display updates it. Menu jumps can use saved positions. The pointer lands in the center if there’s no valid position or you choose the current display. Quitting or switching back to **Screen center** (屏幕中心) clears these positions.
+
+## Settings
+
+Click the pointer icon in the menu bar and choose **Settings** (设置…).
+
+- **Displays (屏幕)** — Displays are initially numbered from left to right, then top to bottom for aligned left edges. Drag one row onto another to swap numbers. Shortcuts follow the numbers. Saved positions stay with the displays.
+- **Shortcuts (快捷键)** — Click a shortcut or **Unassigned** (未分配) to record a combination. Press <kbd>Esc</kbd> to cancel. Use Control, Option, or Command with a regular key. You can also use a function key (F1–F20) on its own.
+- **General (通用)** — Preview the soft ring, four corners, or classic ring. Adjust color, duration, and jump destination. Locate still works if you turn off automatic highlighting on jumps and returns. Launch at login is off by default.
+
+<details>
+<summary>Why doesn’t my new display have a shortcut?</summary>
+
+Beta 1 can jump to displays 4 and up from the menu. Beta 2 tries to register <kbd>⌃⌘4</kbd> through <kbd>⌃⌘9</kbd> for the corresponding displays. If a combination is taken or the display number is 10 or higher, click **Unassigned** (未分配) in Shortcuts to record one.
+
+</details>
+
+<details>
+<summary>How do I remove a display I no longer use?</summary>
+
+A disconnected display keeps its number and shortcut. In Beta 2, hover over an offline row and click the trash icon, or right-click and choose **Remove offline display** (移除离线屏幕…). Confirming clears its saved position and any return point on that display. Other displays keep their numbers. Shortcuts for 1–3 stay assigned. Higher numbers release their shortcuts. Reconnecting the removed display assigns it the lowest available number.
+
+</details>
+
+<details>
+<summary>How do I resolve a conflict or reset my shortcuts?</summary>
+
+Choose another combination in Shortcuts. Some menu shortcuts in other apps can go undetected. In Beta 2, click **Restore default shortcuts** (恢复默认快捷键…) and confirm to reset all shortcuts. Displays 10 and up become unassigned. Display numbers and other preferences stay intact. If macOS rejects a replacement, PointerPing keeps your previous settings.
+
+</details>
+
+## Privacy and permissions
+
+- PointerPing runs locally in the App Sandbox. It works offline and has no telemetry. Locate, Jump, and Go Back do not request Accessibility, Input Monitoring, or Screen Recording access.
+- The app reads the pointer position on demand without tracking its path. Return points and per-display positions stay in memory until you quit.
+- Display names, UUIDs, numbers, and preferences such as shortcuts are stored locally. macOS manages the optional login item and may ask you to approve it.
+
+## Build from source
+
+Open [PointerPing.xcodeproj](./PointerPing.xcodeproj) in Xcode with Swift 6 support. Choose **PointerPing → My Mac**. Press <kbd>⌘R</kbd> to run or <kbd>⌘U</kbd> to test. The app uses SwiftUI, AppKit, and Core Graphics, with ad hoc signing and no third-party dependencies.
+
+To run a Release build from the repository root, quit any running copy first to avoid shortcut conflicts.
+
+```sh
+xcodebuild -project PointerPing.xcodeproj -scheme PointerPing -configuration Release \
+  -destination 'platform=macOS' -derivedDataPath .build/DerivedData build
+open -g .build/DerivedData/Build/Products/Release/PointerPing.app
+```
+
+<details>
+<summary>Run tests and build a local DMG</summary>
+
+The app tests simulate display layouts, pointer movement, shortcuts, and login items. A single display is enough.
+
+```sh
+xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
+  -destination 'platform=macOS' -derivedDataPath .build/DerivedData
+/usr/bin/python3 scripts/test-dmg-privacy.py
+```
+
+The [packaging script](./scripts/build-dmg.sh) writes a universal DMG and SHA-256 checksum to `.build/releases/`. It runs locally, uploads nothing, and refuses to overwrite existing output.
+
+```sh
+./scripts/build-dmg.sh 0.2.0-beta.2
+```
+
+Debug symbols stay on the build machine. The script runs [privacy checks](./scripts/check-dmg-privacy.py) on the staged files, the DMG, and the uncompressed image. Packaging stops if a check fails or detects local build paths or debug files.
+
+</details>
+
+## Feedback and contributions
+
+To report a bug, [open an issue](https://github.com/vidayu/PointerPing/issues) with your PointerPing and macOS versions, display arrangement, steps to reproduce, and expected behavior. Redact usernames, device identifiers, and private content from screenshots and logs.
+
+For pull requests, describe the problem and how you tested the change. For changes to multi-display behavior, consider including a simulated layout test.
+
+## License
+
+[MIT License](./LICENSE) © 2026 vidayu

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 228" width="800" height="228" role="img" aria-labelledby="title desc">
+  <title id="title">PointerPing</title>
+  <desc id="desc">The pointer is highlighted on the center display. The laptop and the portrait display show arrows pointing toward it.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#132963"/>
+      <stop offset=".65" stop-color="#486bd1"/>
+      <stop offset="1" stop-color="#9bdffc"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".75" y2=".9">
+      <stop stop-color="#77d6fd"/>
+      <stop offset=".48" stop-color="#3079e1"/>
+      <stop offset="1" stop-color="#103998"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#8190a6"/>
+      <stop offset="1" stop-color="#d6dfe9"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#007aff" stop-opacity="0"/>
+      <stop offset=".94" stop-color="#007aff"/>
+      <stop offset="1" stop-color="#befbff"/>
+    </linearGradient>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".5" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="taper">
+      <rect x="-50" y="-48" width="50" height="96" fill="url(#fade)"/>
+    </mask>
+    <radialGradient id="halo">
+      <stop offset=".5" stop-color="#a8efff" stop-opacity="0"/>
+      <stop offset=".6" stop-color="#fff"/>
+      <stop offset=".67" stop-color="#1d96ff"/>
+      <stop offset="1" stop-color="#2394ff" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="desktop">
+      <rect x="40" y="58" width="214" height="139" rx="6"/>
+      <rect x="297" y="29" width="288" height="162" rx="5"/>
+      <rect x="626" y="10" width="118" height="188" rx="5"/>
+    </clipPath>
+    <g id="hint">
+      <rect x="-50" y="-48" width="50" height="96" fill="url(#edge)" mask="url(#taper)"/>
+      <path d="M-22 -10l10 10 -10 10" fill="none" stroke="#163171" stroke-opacity=".4" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M-22 -10l10 10 -10 10" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <g fill="url(#metal)" stroke="#8492a7" stroke-width=".7">
+    <path d="M418 191h46l3 26h-52zM665 196h40l2 21h-44z"/>
+    <rect x="393" y="216" width="96" height="4" rx="2"/>
+    <rect x="643" y="216" width="84" height="4" rx="2"/>
+  </g>
+  <g fill="#151d2d" stroke="#8794a8">
+    <rect x="34" y="52" width="226" height="153" rx="11"/>
+    <rect x="291" y="23" width="300" height="174" rx="10"/>
+    <rect x="620" y="4" width="130" height="200" rx="10"/>
+  </g>
+  <g clip-path="url(#desktop)">
+    <path fill="url(#sky)" d="M30 0h730v210H30z"/>
+    <path fill="#729af7" d="M25 139Q107 77 211 143T439 145Q593 31 754 63V220H25Z"/>
+    <path fill="url(#ridge)" d="M25 187C175 127 249 201 389 157S579 67 754 99V220H25Z"/>
+    <path fill="#142f82" d="M25 162C170 219 292 127 442 164S600 192 754 125V220H25Z"/>
+    <path fill="#0e235f" d="M25 182C220 234 253 158 484 182S647 139 754 169V220H25Z"/>
+    <use href="#hint" transform="translate(254 120)"/>
+    <use href="#hint" transform="translate(626 104) scale(-1 1)"/>
+  </g>
+  <path fill="url(#metal)" stroke="#8492a7" d="M17 203H277Q274 212 258 212H36Q20 212 17 203Z"/>
+  <path fill="#7b899e" d="M126 203h42q-1 4-6 4h-30q-5 0-6-4Z"/>
+  <circle cx="416" cy="104" r="49" fill="url(#halo)"/>
+  <circle cx="416" cy="104" r="31" fill="none" stroke="#0a83ff" stroke-width="3"/>
+  <path d="M416 104l1 24 6-6 5 10 5-3-5-10 9-1Z" fill="#101728" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+</svg>
