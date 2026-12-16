@@ -15,7 +15,11 @@ struct Preferences: Codable, Equatable {
     var jumpDestination: JumpDestination = .center
 
     var isValid: Bool {
-        Set(shortcuts.keys) == Set(PointerAction.defaults) &&
+        Set(PointerAction.defaults).isSubset(of: shortcuts.keys) &&
+        shortcuts.keys.allSatisfy { action in
+            if case .jump(let number) = action { return number > 0 }
+            return true
+        } &&
         Set(shortcuts.values).count == shortcuts.count &&
         shortcuts.values.allSatisfy(\.isValid) &&
         HighlightPreferences.durations.contains(highlights.duration)
@@ -23,9 +27,34 @@ struct Preferences: Codable, Equatable {
 }
 
 extension Preferences {
+    private enum CodingKeys: String, CodingKey {
+        case shortcuts, additionalShortcuts, highlights, jumpDestination
+    }
+
+    // Older releases require exactly five entries in "shortcuts". Keep their
+    // settings readable when switching back from a development build.
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        let base = shortcuts.filter { PointerAction.defaults.contains($0.key) }
+        let extra = shortcuts.filter { !PointerAction.defaults.contains($0.key) }
+        try values.encode(base, forKey: .shortcuts)
+        if !extra.isEmpty { try values.encode(extra, forKey: .additionalShortcuts) }
+        try values.encode(highlights, forKey: .highlights)
+        try values.encode(jumpDestination, forKey: .jumpDestination)
+    }
+
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         shortcuts = try values.decode([PointerAction: KeyCombo].self, forKey: .shortcuts)
+        if let extra = try values.decodeIfPresent([PointerAction: KeyCombo].self, forKey: .additionalShortcuts) {
+            for (action, combo) in extra {
+                guard !PointerAction.defaults.contains(action), shortcuts[action] == nil else {
+                    throw DecodingError.dataCorruptedError(forKey: .additionalShortcuts, in: values,
+                                                           debugDescription: "Duplicate shortcut action")
+                }
+                shortcuts[action] = combo
+            }
+        }
         highlights = try values.decode(HighlightPreferences.self, forKey: .highlights)
         // Beta 1 had no destination setting. Keep the other preferences if this option is unknown.
         jumpDestination = (try? values.decode(JumpDestination.self, forKey: .jumpDestination)) ?? .center

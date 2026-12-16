@@ -65,6 +65,18 @@ final class GlobalHotKeys {
         return noErr
     }
 
+    // A user-initiated removal can be cancelled if Carbon refuses to release
+    // the key. Already retired actions instead ignore callbacks and retry later.
+    @discardableResult
+    func remove(_ action: PointerAction, keepOnFailure: Bool = false) -> Bool {
+        guard let binding = registered[action] else { return true }
+        let status = keepOnFailure ? backend.unregister(binding.id) : retire(binding.id)
+        guard status == noErr || !keepOnFailure else { return false }
+        registered[action] = nil
+        pressed.remove(action)
+        return status == noErr
+    }
+
     // While paused, validate a combination without leaving a global binding behind.
     func probe(_ combo: KeyCombo) -> OSStatus {
         retryRemovals()

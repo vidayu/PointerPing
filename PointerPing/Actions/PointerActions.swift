@@ -4,7 +4,13 @@ import Foundation
 enum PointerAction: Hashable, Sendable, Codable {
     case jump(Int), locate, goBack
 
-    static let defaults: [Self] = [.jump(1), .jump(2), .jump(3), .locate, .goBack]
+    // Keep the original five actions available even before any screens are identified.
+    static let defaults = shortcutActions(for: DisplayBindings())
+
+    static func shortcutActions(for bindings: DisplayBindings) -> [Self] {
+        let numbers = Set(1...3).union(bindings.entries.map(\.number))
+        return numbers.sorted().map(Self.jump) + [.locate, .goBack]
+    }
 }
 
 enum ActionSource {
@@ -46,6 +52,11 @@ struct PointerActions {
 
     mutating func clearDisplayMemory() {
         departurePoints.removeAll()
+    }
+
+    mutating func forgetDisplay(_ uuid: UUID) {
+        departurePoints.removeValue(forKey: uuid)
+        if returnPoint?.uuid == uuid { returnPoint = nil }
     }
 
     // Both callbacks use Quartz coordinates. Only an explicit action reads the pointer.

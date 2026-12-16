@@ -7,6 +7,14 @@ struct PointerSettingsView: View {
 
     private enum Tab { case displays, shortcuts, general }
 
+    private var contentHeight: CGFloat {
+        switch tab {
+        case .displays: 400
+        case .shortcuts: state.shortcutActions.count > PointerAction.defaults.count ? 500 : 400
+        case .general: 500
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $tab) {
@@ -22,7 +30,7 @@ struct PointerSettingsView: View {
                     .foregroundStyle(.orange).font(.callout).padding(.bottom, 12)
             }
         }
-        .frame(width: 540, height: tab == .general ? 500 : 400)
+        .frame(width: 540, height: contentHeight)
         .formStyle(.grouped)
         .background(ShortcutCapture(state: state))
         .onChange(of: tab) { _, _ in state.cancelRecording() }
@@ -45,8 +53,13 @@ struct PointerSettingsView: View {
                 } header: {
                     Text("屏幕编号")
                 } footer: {
-                    if layout.bindings.entries.count > 1 {
+                    if layout.bindings.entries.contains(where: layout.canRemove) {
+                        Text("拖动可互换编号，快捷键跟随编号。移到离线屏幕行可见垃圾桶，也可右键移除。")
+                    } else if layout.bindings.entries.count > 1 {
                         Text("拖到另一行可互换屏幕编号。快捷键跟随编号，离线屏幕保留编号。")
+                    }
+                    if layout.bindings.entries.contains(where: { state.shortcutCombo(for: .jump($0.number)) == nil }) {
+                        Text("可在「快捷键」中为未分配的屏幕录制快捷键。")
                     }
                 }
             } else {
@@ -56,33 +69,23 @@ struct PointerSettingsView: View {
     }
 
     private var shortcuts: some View {
-        Form {
-            Section {
-                ForEach(PointerAction.defaults, id: \.self) { action in
-                    let recording = state.recording == action
-                    let title = action.title(for: state.jumpDestination)
-                    HStack {
-                        Text(title)
-                        Spacer()
-                        if let code = state.registration[action], code != 0 {
-                            Label("注册失败", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption).foregroundStyle(.orange)
-                                .help("系统拒绝了该组合（\(code)），请录制其他快捷键。")
+        VStack(spacing: 0) {
+            ScrollViewReader { reader in
+                Form {
+                    Section {
+                        ForEach(state.shortcutActions, id: \.self) { action in
+                            shortcutRow(action).id(action)
                         }
-                        Button {
-                            if recording { state.cancelRecording() } else { state.record(action) }
-                        } label: {
-                            Text(verbatim: recording ? "请按组合键…" : state.shortcut(for: action))
-                                .monospacedDigit().frame(minWidth: 108)
-                                .foregroundStyle(recording ? Color.accentColor : Color.primary)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("\(title)，\(recording ? "取消录制" : "录制快捷键")")
+                    } header: {
+                        Text(state.isPaused ? "全局快捷键已暂停" : "全局快捷键")
                     }
                 }
-            } header: {
-                Text(state.isPaused ? "全局快捷键已暂停" : "全局快捷键")
-            } footer: {
+                .onChange(of: state.recording) { _, action in
+                    if let action { reader.scrollTo(action) }
+                }
+            }
+            // Keep recording guidance and errors visible even when the list scrolls.
+            Group {
                 if let error = state.shortcutError {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 } else if state.recording != nil {
@@ -91,6 +94,39 @@ struct PointerSettingsView: View {
                     Text("点击快捷键进行录制。使用 ⌃、⌥ 或 ⌘ 与其他键组合，也可单独使用功能键。")
                 }
             }
+            .font(.callout).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .padding(.horizontal, 20).padding(.bottom, 10)
+        }
+    }
+
+    private func shortcutRow(_ action: PointerAction) -> some View {
+        let recording = state.recording == action
+        let title = action.title(for: state.jumpDestination)
+        let code = state.registration[action] ?? 0
+        return HStack {
+            Text(title)
+            Spacer()
+            if state.shortcutCombo(for: action) == nil, let suggested = action.defaultCombo,
+               code != 0 || state.preferences.shortcuts.values.contains(suggested) {
+                Label("\(suggested.label) 不可用", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+                    .help("默认组合无法使用，请点击“未分配”录制其他快捷键。")
+            } else if code != 0 {
+                Label("注册失败", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+                    .help("系统拒绝了该组合（\(code)），请录制其他快捷键。")
+            }
+            Button {
+                if recording { state.cancelRecording() } else { state.record(action) }
+            } label: {
+                Text(verbatim: recording ? "请按组合键…" : state.shortcut(for: action))
+                    .monospacedDigit().frame(minWidth: 108)
+                    .foregroundStyle(recording ? Color.accentColor : Color.primary)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("\(title)，\(recording ? "取消录制" : "录制快捷键")")
+            .accessibilityValue(state.shortcut(for: action))
         }
     }
 

@@ -40,7 +40,7 @@ struct PointerMenu: View {
 
     private func command(_ action: PointerAction, title: String, enabled: Bool = true) -> some View {
         // Do not install a local equivalent when the global shortcut is unavailable.
-        let combo = state.preferences.shortcuts[action]
+        let combo = state.shortcutCombo(for: action)
         let registration = state.registration[action]
         let active = !state.isPaused && state.recording == nil && registration == 0
         let shortcut = active ? combo?.menuShortcut : nil

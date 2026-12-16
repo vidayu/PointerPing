@@ -43,13 +43,22 @@ struct DisplayBindings: Codable, Equatable {
         return true
     }
 
-    // A missing identity between two new displays would shift all later numbers.
-    // Keep the entire saved mapping intact until a complete snapshot is available.
+    mutating func remove(_ entry: Entry) {
+        entries.removeAll { $0 == entry }
+    }
+
+    // A missing or duplicate identity can both shift new numbers and make an
+    // attached display look offline. Neither operation is safe on a partial snapshot.
+    static func identities(in displays: [DisplaySnapshot]) -> Set<UUID>? {
+        let identities = Set(displays.compactMap(\.uuid).filter(\.isDisplayIdentity))
+        guard !displays.isEmpty, identities.count == displays.count,
+              displays.allSatisfy(\.hasValidBounds) else { return nil }
+        return identities
+    }
+
     @discardableResult
     mutating func reconcile(with displays: [DisplaySnapshot]) -> Bool {
-        let identities = displays.compactMap(\.uuid).filter(\.isDisplayIdentity)
-        guard !displays.isEmpty, Set(identities).count == displays.count,
-              displays.allSatisfy(\.hasValidBounds) else { return false }
+        guard Self.identities(in: displays) != nil else { return false }
         let ordered = displays.sorted {
             if $0.bounds.minX != $1.bounds.minX { return $0.bounds.minX < $1.bounds.minX }
             return $0.bounds.minY < $1.bounds.minY
@@ -82,7 +91,9 @@ struct DisplayBindingStore {
         return try JSONDecoder().decode(DisplayBindings.self, from: data)
     }
 
-    func save(_ bindings: DisplayBindings) throws {
-        defaults.set(try JSONEncoder().encode(bindings), forKey: key)
+    func save(_ bindings: DisplayBindings, after validate: () throws -> Void = {}) throws {
+        let data = try JSONEncoder().encode(bindings)
+        try validate()
+        defaults.set(data, forKey: key)
     }
 }

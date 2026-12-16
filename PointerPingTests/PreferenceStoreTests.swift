@@ -42,6 +42,31 @@ final class PreferenceStoreTests: XCTestCase {
         }
     }
 
+    func testAdditionalShortcutsRoundTripWithoutChangingTheLegacyFive() throws {
+        struct LegacyPreferences: Decodable {
+            let shortcuts: [PointerAction: KeyCombo]
+            let highlights: HighlightPreferences
+            let jumpDestination: JumpDestination
+        }
+        let store = try makeStore()
+        var saved = Preferences()
+        saved.shortcuts[.goBack] = KeyCombo(keyCode: 12, flags: [.control, .command])
+        saved.highlights = .init(color: .purple, style: .corners)
+        saved.jumpDestination = .lastPosition
+        try store.save(saved)
+
+        var expanded = try store.load()
+        expanded.shortcuts[.jump(4)] = KeyCombo(keyCode: 0, flags: [.option, .command])
+        expanded.shortcuts[.jump(10)] = KeyCombo(keyCode: 1, flags: [.option, .command])
+        try store.save(expanded)
+        XCTAssertEqual(try store.load(), expanded)
+        let data = try XCTUnwrap(store.defaults.data(forKey: key))
+        let old = try JSONDecoder().decode(LegacyPreferences.self, from: data)
+        XCTAssertEqual(old.shortcuts, saved.shortcuts)
+        XCTAssertEqual(old.highlights, saved.highlights)
+        XCTAssertEqual(old.jumpDestination, saved.jumpDestination)
+    }
+
     func testMissingOrUnknownStylePreservesExistingPreferences() throws {
         let store = try makeStore()
         XCTAssertEqual(try store.load().highlights.style, .focusRing)
@@ -92,7 +117,13 @@ final class PreferenceStoreTests: XCTestCase {
         invalidKey.shortcuts[.locate] = KeyCombo(keyCode: 0, modifiers: 0)
         var invalidDuration = Preferences()
         invalidDuration.highlights.duration = -1
-        for invalid in [duplicate, missing, invalidKey, invalidDuration] {
+        var zero = Preferences()
+        zero.shortcuts[.jump(0)] = PointerAction.jump(4).defaultCombo
+        var negative = Preferences()
+        negative.shortcuts[.jump(-1)] = PointerAction.jump(4).defaultCombo
+        var duplicateExtra = Preferences()
+        duplicateExtra.shortcuts[.jump(10)] = duplicateExtra.shortcuts[.goBack]
+        for invalid in [duplicate, missing, invalidKey, invalidDuration, zero, negative, duplicateExtra] {
             let data = try JSONEncoder().encode(invalid)
             store.defaults.set(data, forKey: key)
             XCTAssertThrowsError(try store.load())
