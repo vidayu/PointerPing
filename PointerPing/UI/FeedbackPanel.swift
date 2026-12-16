@@ -38,7 +38,7 @@ class FeedbackPanel: OverlayPanel {
     private var dismissal: Task<Void, Never>?
     private(set) var directionPanels: [DirectionPanel] = []
 
-    override init(diameter: CGFloat = 160, center: CGPoint? = nil) {
+    override init(diameter: CGFloat = 192, center: CGPoint? = nil) {
         highlight = HighlightAnimation(diameter: diameter)
         super.init(diameter: diameter, center: center)
         contentView?.layer?.addSublayer(highlight.layer)
@@ -74,14 +74,15 @@ class FeedbackPanel: OverlayPanel {
         switch feedback {
         case .none:
             return
-        case .highlight(let center, let preferences):
-            duration = preferences.duration
+        case .highlight(let center, let preferences, let intent):
+            let timing = preferences.timing(for: intent)
+            duration = timing.duration
             let size = highlight.layer.bounds.size
             let origin = CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2)
             setFrame(CGRect(origin: origin, size: size), display: false)
             let localCenter = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
-            highlight.play(preferences, at: localCenter, scale: backingScaleFactor)
-            for hint in directions {
+            highlight.play(preferences, timing: timing, at: localCenter, scale: backingScaleFactor)
+            for hint in directions where intent == .locate {
                 let arrow = DirectionPanel(hint: hint, preferences: preferences)
                 directionPanels.append(arrow)
                 showOverlay(arrow)

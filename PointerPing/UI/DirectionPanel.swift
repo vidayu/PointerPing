@@ -1,22 +1,7 @@
 import AppKit
 import QuartzCore
 
-struct DirectionHint {
-    let direction: DisplayDirection
-    let frame: CGRect
-
-    init?(direction: DisplayDirection, visibleFrame: CGRect) {
-        let size: CGFloat = 80
-        let inset = size / 2 + 22
-        let area = visibleFrame.insetBy(dx: inset, dy: inset)
-        guard !area.isEmpty else { return nil }
-        let offset = direction.unitOffset
-        let x = area.midX + offset.x * area.width / 2
-        let y = area.midY + offset.y * area.height / 2
-        self.direction = direction
-        frame = CGRect(x: x.rounded() - size / 2, y: y.rounded() - size / 2, width: size, height: size)
-    }
-
+extension DirectionHint {
     @MainActor
     static func current(at point: CGPoint) -> [Self] {
         let screens = NSScreen.screens
@@ -29,55 +14,76 @@ struct DirectionHint {
         }
         let directions = DisplayDirection.guidance(at: point, in: screens.map(\.frame))
         return directions.compactMap { index, direction in
-            Self(direction: direction, visibleFrame: screens[index].visibleFrame)
+            Self(direction: direction, visibleFrame: screens[index].visibleFrame, target: point)
         }
     }
 }
 
 final class DirectionPanel: OverlayPanel {
     init(hint: DirectionHint, preferences: HighlightPreferences) {
-        super.init(diameter: hint.frame.width)
+        super.init(diameter: hint.frame.width, center: CGPoint(x: hint.frame.midX, y: hint.frame.midY))
         setFrame(hint.frame, display: false)
 
-        let badge = CALayer()
-        badge.frame = CGRect(origin: .zero, size: hint.frame.size).insetBy(dx: 15, dy: 15)
-        badge.cornerRadius = badge.bounds.width / 2
-        let color = preferences.color.nsColor
-        badge.backgroundColor = (color.blended(withFraction: 0.16, of: .black) ?? color).cgColor
-        badge.borderWidth = 1
-        badge.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor
-        badge.shadowColor = NSColor.black.cgColor
-        badge.shadowOpacity = 0.22
-        badge.shadowRadius = 5
-        badge.shadowOffset = CGSize(width: 0, height: -2)
-        badge.contentsScale = backingScaleFactor
-        badge.opacity = 0
-        contentView?.layer?.addSublayer(badge)
+        let group = CALayer()
+        group.frame = CGRect(origin: .zero, size: hint.frame.size)
+        group.opacity = 0
+        let normal = hint.outward
+        let glow = edgeGlow(in: group.bounds, normal: normal, color: preferences.color.nsColor)
+        group.addSublayer(glow)
+        let arrow = chevron(angle: hint.angle)
+        arrow.position = CGPoint(x: group.bounds.midX + normal.x * 15, y: group.bounds.midY + normal.y * 15)
+        group.addSublayer(arrow)
+        contentView?.layer?.addSublayer(group)
 
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 0]
+        fade.keyTimes = [0, 0.11, 0.6, 1]
+        fade.duration = preferences.timing(for: .locate).directionDuration
+        group.add(fade, forKey: "direction")
+    }
+
+    // One gradient spreads the edge light inward. Its mask softens both ends
+    // of the strip without blurring a full screen or sampling the desktop.
+    private func edgeGlow(in bounds: CGRect, normal: CGPoint, color: NSColor) -> CAGradientLayer {
+        let glow = CAGradientLayer()
+        glow.frame = bounds
+        glow.contentsScale = backingScaleFactor
+        glow.startPoint = CGPoint(x: 0.5 + normal.x / 2, y: 0.5 + normal.y / 2)
+        glow.endPoint = CGPoint(x: 0.5 - normal.x / 2, y: 0.5 - normal.y / 2)
+        let highlight = color.blended(withFraction: 0.42, of: .white) ?? color
+        glow.colors = [highlight.cgColor, color.cgColor, color.withAlphaComponent(0.62).cgColor,
+                       color.withAlphaComponent(0.27).cgColor, color.withAlphaComponent(0).cgColor]
+        glow.locations = [0, 0.026, 0.05, 0.44, 1]
+
+        let taper = CAGradientLayer()
+        taper.frame = bounds
+        taper.contentsScale = backingScaleFactor
+        taper.startPoint = CGPoint(x: 0.5 - normal.y / 2, y: 0.5 - normal.x / 2)
+        taper.endPoint = CGPoint(x: 0.5 + normal.y / 2, y: 0.5 + normal.x / 2)
+        taper.colors = [0, 0.15, 0.68, 1, 0.68, 0.15, 0].map { NSColor.black.withAlphaComponent($0).cgColor }
+        glow.mask = taper
+        return glow
+    }
+
+    private func chevron(angle: CGFloat) -> CAShapeLayer {
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: -11, y: 0))
-        path.addLine(to: CGPoint(x: 11, y: 0))
-        path.move(to: CGPoint(x: 1, y: 10))
-        path.addLine(to: CGPoint(x: 11, y: 0))
-        path.addLine(to: CGPoint(x: 1, y: -10))
+        path.move(to: CGPoint(x: -6, y: 11))
+        path.addLine(to: CGPoint(x: 5, y: 0))
+        path.addLine(to: CGPoint(x: -6, y: -11))
         let arrow = CAShapeLayer()
         arrow.bounds = CGRect(x: -16, y: -16, width: 32, height: 32)
         arrow.path = path
-        arrow.position = CGPoint(x: badge.bounds.midX, y: badge.bounds.midY)
         arrow.contentsScale = backingScaleFactor
         arrow.fillColor = nil
         arrow.strokeColor = NSColor.white.cgColor
         arrow.lineWidth = 3.5
         arrow.lineCap = .round
         arrow.lineJoin = .round
-        let vector = hint.direction.unitOffset
-        arrow.setAffineTransform(CGAffineTransform(rotationAngle: atan2(vector.y, vector.x)))
-        badge.addSublayer(arrow)
-
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [0, 1, 1, 0]
-        fade.keyTimes = [0, 0.07, 0.7, 1]
-        fade.duration = preferences.duration
-        badge.add(fade, forKey: "direction")
+        arrow.shadowColor = NSColor.black.cgColor
+        arrow.shadowOpacity = 0.65
+        arrow.shadowRadius = 2.5
+        arrow.shadowOffset = CGSize(width: 0, height: -0.75)
+        arrow.setAffineTransform(CGAffineTransform(rotationAngle: angle))
+        return arrow
     }
 }

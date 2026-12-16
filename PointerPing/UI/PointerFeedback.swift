@@ -18,23 +18,62 @@ enum HighlightStyle: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .focusRing: "细环收拢"
+        case .focusRing: "柔光收拢"
         case .corners: "四角聚焦"
         case .classic: "经典光圈"
         }
     }
 }
 
+enum HighlightIntent: Sendable {
+    case landing, locate
+}
+
+// Raw values are the three durations saved by previous versions.
+enum HighlightPace: Double, CaseIterable {
+    case short = 0.4, standard = 0.6, long = 1.2
+
+    var title: String {
+        switch self {
+        case .short: "短"
+        case .standard: "标准"
+        case .long: "长"
+        }
+    }
+
+    func duration(for intent: HighlightIntent) -> TimeInterval {
+        switch self {
+        case .short: intent == .landing ? 0.3 : 0.7
+        case .standard: intent == .landing ? 0.4 : 1.0
+        case .long: intent == .landing ? 0.6 : 1.2
+        }
+    }
+}
+
+struct HighlightTiming {
+    let intent: HighlightIntent
+    let duration: TimeInterval
+
+    var directionDuration: TimeInterval { intent == .locate ? duration * 0.50 : 0 }
+    var contractionDuration: TimeInterval { duration * (intent == .locate ? 0.33 : 0.50) }
+    var fadeStart: Double { intent == .locate ? 0.74 : 0.55 }
+}
+
 struct HighlightPreferences: Equatable, Codable {
-    static let durations: [TimeInterval] = [0.4, 0.6, 1.2]
+    static let durations = HighlightPace.allCases.map(\.rawValue)
 
     var automatic = true
     var color: HighlightColor = .blue
-    var duration: TimeInterval = 0.6
+    var duration: TimeInterval = HighlightPace.standard.rawValue
     var style: HighlightStyle = .focusRing
 
     func shouldHighlight(_ action: PointerAction) -> Bool {
         automatic || action == .locate
+    }
+
+    func timing(for intent: HighlightIntent) -> HighlightTiming {
+        let pace = HighlightPace(rawValue: duration) ?? .standard
+        return HighlightTiming(intent: intent, duration: pace.duration(for: intent))
     }
 }
 
@@ -54,7 +93,7 @@ extension HighlightPreferences {
 
 enum PointerFeedback: Equatable {
     case none
-    case highlight(center: CGPoint, preferences: HighlightPreferences)
+    case highlight(center: CGPoint, preferences: HighlightPreferences, intent: HighlightIntent = .locate)
     case notice(String)
 
     init(action: PointerAction, result: PointerResult, coordinates: DisplayCoordinates,
@@ -62,7 +101,8 @@ enum PointerFeedback: Equatable {
         if result.failure != nil {
             self = .notice(action.message(for: result))
         } else if let point = result.point, preferences.shouldHighlight(action) {
-            self = .highlight(center: coordinates.appKitPoint(fromQuartz: point), preferences: preferences)
+            self = .highlight(center: coordinates.appKitPoint(fromQuartz: point), preferences: preferences,
+                              intent: action == .locate ? .locate : .landing)
         } else {
             self = .none
         }

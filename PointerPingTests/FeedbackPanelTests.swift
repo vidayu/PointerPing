@@ -38,11 +38,13 @@ final class FeedbackPanelTests: XCTestCase {
     }
 
     @MainActor
-    func testArrowsPointOutwardInsideVisibleFrameAndStayPassive() async throws {
+    func testEdgeGuidesPointTowardTargetInsideVisibleFrameAndStayPassive() async throws {
         let area = CGRect(x: -1760, y: -390, width: 1728, height: 1050)
         let preferences = HighlightPreferences(automatic: false, color: .purple, duration: 1.2)
         for direction in DisplayDirection.allCases {
-            let hint = try XCTUnwrap(DirectionHint(direction: direction, visibleFrame: area))
+            let vector = direction.unitOffset
+            let point = CGPoint(x: area.midX + vector.x * 2000, y: area.midY + vector.y * 2000)
+            let hint = try XCTUnwrap(DirectionHint(direction: direction, visibleFrame: area, target: point))
             let panel = DirectionPanel(hint: hint, preferences: preferences)
             XCTAssertTrue(area.contains(panel.frame))
             XCTAssertTrue(panel.ignoresMouseEvents)
@@ -50,27 +52,28 @@ final class FeedbackPanelTests: XCTestCase {
             XCTAssertFalse(panel.canBecomeMain)
             XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
             XCTAssertTrue(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
-            let vector = direction.unitOffset
-            XCTAssertEqual(panel.frame.midX, area.midX + vector.x * (area.width / 2 - 62), accuracy: 1)
-            XCTAssertEqual(panel.frame.midY, area.midY + vector.y * (area.height / 2 - 62), accuracy: 1)
-            let badge = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first)
-            XCTAssertEqual(badge.animation(forKey: "direction")?.duration, preferences.duration)
-            let arrow = try XCTUnwrap(badge.sublayers?.first as? CAShapeLayer)
+            XCTAssertEqual(panel.frame, hint.frame)
+            let group = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first)
+            XCTAssertEqual(group.animation(forKey: "direction")?.duration, 0.6)
+            XCTAssertEqual(group.opacity, 0)
+            let arrow = try XCTUnwrap(group.sublayers?.last as? CAShapeLayer)
             let tip = CGPoint(x: 1, y: 0).applying(arrow.affineTransform())
             let length = hypot(vector.x, vector.y)
             XCTAssertEqual(tip.x, vector.x / length, accuracy: 0.0001)
             XCTAssertEqual(tip.y, vector.y / length, accuracy: 0.0001)
         }
-        XCTAssertNil(DirectionHint(direction: .up, visibleFrame: .zero))
+        XCTAssertNil(DirectionHint(direction: .up, visibleFrame: .zero, target: .zero))
     }
 
     @MainActor
     func testNewFeedbackAndInterruptionsRemoveEveryArrow() async throws {
         let panel = OffscreenPanel()
         let area = CGRect(x: 0, y: 0, width: 1600, height: 900)
-        let left = try XCTUnwrap(DirectionHint(direction: .right, visibleFrame: area))
-        let right = try XCTUnwrap(DirectionHint(direction: .left, visibleFrame: area.offsetBy(dx: 3200, dy: 0)))
-        let highlight = PointerFeedback.highlight(center: CGPoint(x: 2510, y: 220), preferences: .init())
+        let center = CGPoint(x: 2510, y: 220)
+        let left = try XCTUnwrap(DirectionHint(direction: .right, visibleFrame: area, target: center))
+        let right = try XCTUnwrap(DirectionHint(direction: .left, visibleFrame: area.offsetBy(dx: 3200, dy: 0),
+                                               target: center))
+        let highlight = PointerFeedback.highlight(center: center, preferences: .init())
         for next: PointerFeedback in [.none, .notice("原屏未连接"), highlight] {
             panel.present(highlight, directions: [left, right])
             XCTAssertEqual(panel.directionPanels.map(\.frame), [left.frame, right.frame])
@@ -83,13 +86,86 @@ final class FeedbackPanelTests: XCTestCase {
     }
 
     @MainActor
+    func testAllStylesHoldTheTargetAfterTheEdgeGuideFades() async throws {
+        let panel = OffscreenPanel()
+        defer { panel.dismiss() }
+        let point = CGPoint(x: 500, y: 360)
+        let hint = try XCTUnwrap(DirectionHint(direction: .right,
+                                               visibleFrame: CGRect(x: -1200, y: 0, width: 1200, height: 800),
+                                               target: point))
+        for style in HighlightStyle.allCases {
+            for pace in HighlightPace.allCases {
+                let preferences = HighlightPreferences(duration: pace.rawValue, style: style)
+                panel.present(.highlight(center: point, preferences: preferences, intent: .locate),
+                              directions: [hint])
+                let guide = try XCTUnwrap(panel.directionPanels.first?.contentView?.layer?.sublayers?.first)
+                let edge = try XCTUnwrap(guide.animation(forKey: "direction"))
+                let pulse = try XCTUnwrap(panel.activePulse?.animation(forKey: "ping"))
+                let group = pulse as? CAAnimationGroup
+                let fade = try XCTUnwrap((group?.animations?.last ?? pulse) as? CAKeyframeAnimation)
+                let fadeStart = try XCTUnwrap(fade.keyTimes?[2]).doubleValue * fade.duration
+                XCTAssertEqual(fade.duration, preferences.timing(for: .locate).duration)
+                XCTAssertEqual(edge.duration, fade.duration / 2)
+                XCTAssertLessThan(edge.duration, fadeStart)
+                XCTAssertEqual(guide.opacity, 0)
+
+                panel.present(.highlight(center: point, preferences: preferences, intent: .landing),
+                              directions: [hint])
+                XCTAssertTrue(panel.directionPanels.isEmpty)
+                XCTAssertEqual(panel.activePulse?.animation(forKey: "ping")?.duration,
+                               preferences.timing(for: .landing).duration)
+            }
+        }
+    }
+
+    @MainActor
+    func testSoftGlowTracksTheRingAndReusesItsLayersWhenIntentChanges() async throws {
+        let panel = OffscreenPanel()
+        defer { panel.dismiss() }
+        let point = CGPoint(x: -224.75, y: 180.25)
+        panel.present(.highlight(center: point, preferences: .init(), intent: .locate))
+        let pulse = try XCTUnwrap(panel.activePulse)
+        let glow = try XCTUnwrap(pulse.sublayers?.first as? CAGradientLayer)
+        let ring = try XCTUnwrap(pulse.sublayers?.last as? CAShapeLayer)
+        let originalWidth = ring.lineWidth
+        let originalBrightness = glow.opacity
+        var radii: [CGFloat] = []
+        for intent: HighlightIntent in [.locate, .landing] {
+            panel.present(.highlight(center: point, preferences: .init(), intent: intent))
+            XCTAssertTrue(pulse.sublayers?.first === glow && pulse.sublayers?.last === ring)
+            let motion = try XCTUnwrap(ring.animation(forKey: "contract") as? CABasicAnimation)
+            let halo = try XCTUnwrap(glow.animation(forKey: "contract") as? CABasicAnimation)
+            XCTAssertEqual(halo.keyPath, "locations")
+            XCTAssertEqual(halo.duration, motion.duration)
+            let start = try XCTUnwrap(motion.fromValue) as! CGPath
+            let radius = start.boundingBoxOfPath.width / 2
+            radii.append(radius)
+            let stops = try XCTUnwrap(halo.fromValue as? [NSNumber])
+            XCTAssertGreaterThan(stops[0].doubleValue * glow.bounds.midX, 16)
+            XCTAssertLessThan(stops[2].doubleValue * glow.bounds.midX, radius)
+            XCTAssertGreaterThan(stops[3].doubleValue * glow.bounds.midX, radius)
+            XCTAssertLessThan(stops.last?.doubleValue ?? 1, 1)
+            XCTAssertEqual(pulse.position.x + panel.frame.minX, point.x)
+            XCTAssertEqual(pulse.position.y + panel.frame.minY, point.y)
+        }
+        XCTAssertLessThan(radii[1], radii[0])
+        XCTAssertLessThan(ring.lineWidth, originalWidth)
+        XCTAssertLessThan(glow.opacity, originalBrightness)
+        panel.present(.none)
+        XCTAssertNil(glow.animation(forKey: "contract"))
+        XCTAssertNil(ring.animation(forKey: "contract"))
+        XCTAssertNil(pulse.animation(forKey: "ping"))
+    }
+
+    @MainActor
     func testOnlyLatestHighlightDismissesAfterItsOwnDuration() async throws {
         let panel = OffscreenPanel()
         let fast = HighlightPreferences(duration: 0.4)
         let slow = HighlightPreferences(duration: 1.2, style: .corners)
         let hint = try XCTUnwrap(DirectionHint(direction: .right,
-                                               visibleFrame: CGRect(x: -1600, y: 0, width: 1600, height: 900)))
-        panel.present(.highlight(center: .zero, preferences: fast), directions: [hint])
+                                               visibleFrame: CGRect(x: -1600, y: 0, width: 1600, height: 900),
+                                               target: CGPoint(x: 240, y: 180)))
+        panel.present(.highlight(center: .zero, preferences: fast, intent: .landing))
         await Task.yield()
         panel.present(.highlight(center: CGPoint(x: 240, y: 180), preferences: slow), directions: [hint])
         let pulse = try XCTUnwrap(panel.activePulse)
@@ -124,7 +200,7 @@ final class FeedbackPanelTests: XCTestCase {
         defer { panel.dismiss() }
         panel.present(.highlight(center: CGPoint(x: 200, y: 160), preferences: HighlightPreferences()))
         let pulse = try XCTUnwrap(panel.activePulse)
-        XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, 0.6)
+        XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, 1.0)
         let center = CGPoint(x: -0.5, y: 1.25)
         let settings = HighlightPreferences(color: .orange, duration: 1.2, style: .classic)
         panel.present(.highlight(center: center, preferences: settings))
@@ -139,7 +215,7 @@ final class FeedbackPanelTests: XCTestCase {
         let grow = try XCTUnwrap(animation.animations?.first as? CABasicAnimation)
         XCTAssertEqual(grow.keyPath, "transform.scale")
         XCTAssertEqual(grow.fromValue as? Double, 0.26)
-        XCTAssertEqual(grow.toValue as? Int, 1)
+        XCTAssertEqual(grow.toValue as? Double, 1)
         panel.present(.none)
         XCTAssertTrue(pulse.animationKeys()?.isEmpty ?? true)
         XCTAssertEqual(pulse.opacity, 0)
@@ -151,23 +227,26 @@ final class FeedbackPanelTests: XCTestCase {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let highlight = HighlightAnimation(diameter: 160)
+        let highlight = HighlightAnimation(diameter: 192)
         let pulse = highlight.layer
         for style in HighlightStyle.allCases {
-            highlight.play(.init(style: style), at: .zero, scale: 1)
-            let original = try XCTUnwrap(pulse.sublayers as? [CAShapeLayer])
+            let initial = HighlightPreferences(style: style)
+            highlight.play(initial, timing: initial.timing(for: .landing), at: .zero, scale: 1)
+            let original = try XCTUnwrap(pulse.sublayers)
             XCTAssertTrue(original.allSatisfy { $0.contentsScale == 1 })
             highlight.stop()
             XCTAssertTrue(original.allSatisfy { $0.animation(forKey: "contract") == nil })
 
             let updated = HighlightPreferences(color: .green, duration: 1.2, style: style)
             let point = CGPoint(x: 80.5, y: 79.75)
-            highlight.play(updated, at: point, scale: 2)
-            let strokes = try XCTUnwrap(pulse.sublayers as? [CAShapeLayer])
-            XCTAssertTrue(strokes.elementsEqual(original, by: { $0 === $1 }))
-            XCTAssertTrue(strokes.allSatisfy { $0.contentsScale == 2 })
+            let timing = updated.timing(for: .locate)
+            highlight.play(updated, timing: timing, at: point, scale: 2)
+            let layers = try XCTUnwrap(pulse.sublayers)
+            let strokes = layers.compactMap { $0 as? CAShapeLayer }
+            XCTAssertTrue(layers.elementsEqual(original, by: { $0 === $1 }))
+            XCTAssertTrue(layers.allSatisfy { $0.contentsScale == 2 })
             XCTAssertEqual(pulse.position, point)
-            XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, updated.duration)
+            XCTAssertEqual(pulse.animation(forKey: "ping")?.duration, timing.duration)
             let accent = try XCTUnwrap(strokes.last)
             XCTAssertEqual(accent.strokeColor, NSColor.systemGreen.cgColor)
             if style == .classic {
@@ -175,11 +254,16 @@ final class FeedbackPanelTests: XCTestCase {
                 XCTAssertEqual(strokes.first?.strokeColor, NSColor.black.withAlphaComponent(0.6).cgColor)
                 XCTAssertEqual(strokes.dropFirst().first?.strokeColor, NSColor.white.cgColor)
             } else {
-                XCTAssertEqual(accent.animation(forKey: "contract")?.duration, updated.duration * 0.8)
+                XCTAssertEqual(accent.animation(forKey: "contract")?.duration, timing.contractionDuration)
             }
             if style == .focusRing {
-                XCTAssertEqual(accent.fillColor, NSColor.systemGreen.withAlphaComponent(0.07).cgColor)
-                XCTAssertEqual(accent.shadowColor, NSColor.systemGreen.cgColor)
+                let glow = try XCTUnwrap(layers.first as? CAGradientLayer)
+                let colors = try XCTUnwrap(glow.colors as? [CGColor])
+                XCTAssertEqual(glow.type, .radial)
+                XCTAssertEqual(colors.first?.alpha, 0)
+                XCTAssertEqual(colors.last?.alpha, 0)
+                XCTAssertTrue(colors.contains(NSColor.systemGreen.withAlphaComponent(0.42).cgColor))
+                XCTAssertNil(accent.fillColor)
             }
             highlight.stop()
         }
@@ -189,13 +273,13 @@ final class FeedbackPanelTests: XCTestCase {
     func testChangingStylesReusesOnlyTheSelectedStrokesAndCancelsOldMotion() async throws {
         let panel = OffscreenPanel()
         defer { panel.dismiss() }
-        var cached: [HighlightStyle: [CAShapeLayer]] = [:]
-        var previous: [CAShapeLayer] = []
+        var cached: [HighlightStyle: [CALayer]] = [:]
+        var previous: [CALayer] = []
         for style in HighlightStyle.allCases + HighlightStyle.allCases {
             panel.present(.highlight(center: .zero, preferences: .init(style: style)))
             let pulse = try XCTUnwrap(panel.activePulse)
-            let strokes = try XCTUnwrap(pulse.sublayers as? [CAShapeLayer])
-            XCTAssertEqual(strokes.count, style == .classic ? 3 : 1)
+            let strokes = try XCTUnwrap(pulse.sublayers)
+            XCTAssertEqual(strokes.count, style == .classic ? 3 : (style == .focusRing ? 2 : 1))
             XCTAssertTrue(previous.allSatisfy { $0.superlayer == nil && $0.animation(forKey: "contract") == nil })
             if let original = cached[style] {
                 XCTAssertTrue(strokes.elementsEqual(original, by: { $0 === $1 }))
@@ -215,12 +299,12 @@ final class FeedbackPanelTests: XCTestCase {
         for style in [HighlightStyle.corners, .focusRing] {
             let settings = HighlightPreferences(color: .purple, duration: 0.4, style: style)
             panel.present(.highlight(center: center, preferences: settings))
-            XCTAssertEqual(pulse.sublayers?.count, 1)
+            XCTAssertEqual(pulse.sublayers?.count, style == .focusRing ? 2 : 1)
             XCTAssertEqual(pulse.animationKeys(), ["ping"])
             let fade = try XCTUnwrap(pulse.animation(forKey: "ping") as? CAKeyframeAnimation)
-            XCTAssertEqual(fade.duration, settings.duration)
+            XCTAssertEqual(fade.duration, 0.7)
             XCTAssertEqual(fade.values as? [Int], [0, 1, 1, 0])
-            let shape = try XCTUnwrap(pulse.sublayers?.first as? CAShapeLayer)
+            let shape = try XCTUnwrap(pulse.sublayers?.last as? CAShapeLayer)
             XCTAssertEqual(shape.strokeColor, NSColor.systemPurple.cgColor)
             let motion = try XCTUnwrap(shape.animation(forKey: "contract") as? CABasicAnimation)
             XCTAssertEqual(motion.keyPath, "path")
@@ -236,7 +320,7 @@ final class FeedbackPanelTests: XCTestCase {
                 path.applyWithBlock { if $0.pointee.type == .moveToPoint { parts += 1 } }
                 XCTAssertEqual(parts, style == .corners ? 4 : 1)
             }
-            XCTAssertEqual(shape.fillColor == nil, style == .corners)
+            XCTAssertNil(shape.fillColor)
             XCTAssertEqual(pulse.position.x + panel.frame.minX, center.x)
             XCTAssertEqual(pulse.position.y + panel.frame.minY, center.y)
         }

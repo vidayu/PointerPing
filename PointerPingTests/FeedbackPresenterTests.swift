@@ -77,7 +77,8 @@ final class FeedbackPresenterTests: XCTestCase {
         let right = CGPoint(x: 3600, y: 220)
         let left = CGPoint(x: -512.5, y: 80.25)
         let hint = try XCTUnwrap(DirectionHint(direction: .right,
-                                               visibleFrame: CGRect(x: 0, y: 0, width: 1600, height: 900)))
+                                               visibleFrame: CGRect(x: 0, y: 0, width: 1600, height: 900),
+                                               target: right))
         presenter.present(.highlight(center: right, preferences: .init(duration: 0.4)), directions: [hint])
         let first = try XCTUnwrap(recorder.panels.first)
         await Task.yield()

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import XCTest
 
 final class PointerFeedbackTests: XCTestCase {
@@ -17,11 +18,43 @@ final class PointerFeedbackTests: XCTestCase {
         XCTAssertEqual(settings.color, .blue)
         XCTAssertEqual(settings.duration, 0.6)
         XCTAssertEqual(settings.style, .focusRing)
-        let expected = PointerFeedback.highlight(center: CGPoint(x: -120.5, y: 930), preferences: settings)
+        let expected = PointerFeedback.highlight(center: CGPoint(x: -120.5, y: 930),
+                                                preferences: settings, intent: .landing)
         for moved in [true, false] {
             let landing = PointerResult(point: CGPoint(x: -120.5, y: -30), moved: moved)
             XCTAssertEqual(feedback(.jump(2), landing, settings), expected)
             XCTAssertEqual(feedback(.goBack, landing, settings), expected)
+        }
+    }
+
+    @MainActor
+    func testTimingSeparatesLandingAndLocateForEveryPresetAndStyle() async {
+        let presets = [(0.4, 0.3, 0.7), (0.6, 0.4, 1.0), (1.2, 0.6, 1.2)]
+        for (stored, landingSeconds, locateSeconds) in presets {
+            for style in HighlightStyle.allCases {
+                let settings = HighlightPreferences(duration: stored, style: style)
+                let landing = settings.timing(for: .landing)
+                let locate = settings.timing(for: .locate)
+                XCTAssertEqual(landing.duration, landingSeconds)
+                XCTAssertEqual(landing.directionDuration, 0)
+                XCTAssertEqual(locate.duration, locateSeconds)
+                XCTAssertEqual(locate.directionDuration, locateSeconds / 2)
+            }
+        }
+    }
+
+    @MainActor
+    func testLegacyFocusRingSettingsRoundTripWithoutChangingStoredValues() async throws {
+        for stored in [0.4, 0.6, 1.2] {
+            let json = #"{"automatic":false,"color":"紫色","duration":\#(stored),"style":"focusRing"}"#
+            let data = Data(json.utf8)
+            let settings = try JSONDecoder().decode(HighlightPreferences.self, from: data)
+            XCTAssertEqual(settings, HighlightPreferences(automatic: false, color: .purple,
+                                                          duration: stored, style: .focusRing))
+            XCTAssertEqual(settings.style.title, "柔光收拢")
+            let saved = try JSONEncoder().encode(settings)
+            XCTAssertEqual(try JSONSerialization.jsonObject(with: saved) as? NSDictionary,
+                           try JSONSerialization.jsonObject(with: data) as? NSDictionary)
         }
     }
 
@@ -36,7 +69,7 @@ final class PointerFeedbackTests: XCTestCase {
             XCTAssertEqual(feedback(.jump(1), result, settings), .none)
             XCTAssertEqual(feedback(.goBack, result, settings), .none)
             XCTAssertEqual(feedback(.locate, locate, settings),
-                           .highlight(center: CGPoint(x: 80, y: 800), preferences: settings))
+                           .highlight(center: CGPoint(x: 80, y: 800), preferences: settings, intent: .locate))
         }
     }
 

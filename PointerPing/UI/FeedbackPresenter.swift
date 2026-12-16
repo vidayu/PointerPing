@@ -30,7 +30,7 @@ final class FeedbackPresenter {
             active?.dismiss()
             active = nil
             return
-        case .highlight(let point, _):
+        case .highlight(let point, _, _):
             center = point
         case .notice:
             center = nil
