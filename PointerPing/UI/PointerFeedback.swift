@@ -1,0 +1,55 @@
+import AppKit
+
+enum HighlightColor: String, CaseIterable {
+    case blue = "蓝色", orange = "橙色", green = "绿色", purple = "紫色"
+
+    var nsColor: NSColor {
+        switch self {
+        case .blue: .systemBlue
+        case .orange: .systemOrange
+        case .green: .systemGreen
+        case .purple: .systemPurple
+        }
+    }
+}
+
+struct HighlightPreferences: Equatable {
+    static let durations: [TimeInterval] = [0.4, 0.6, 1.2]
+
+    var automatic = true
+    var color: HighlightColor = .blue
+    var duration: TimeInterval = 0.6
+
+    func shouldHighlight(_ action: PointerAction) -> Bool {
+        automatic || action == .locate
+    }
+}
+
+enum PointerFeedback: Equatable {
+    case none
+    case ring(center: CGPoint, preferences: HighlightPreferences)
+    case notice(String)
+
+    init(action: PointerAction, result: PointerResult, coordinates: DisplayCoordinates,
+         preferences: HighlightPreferences) {
+        if result.failure != nil {
+            self = .notice(action.message(for: result))
+        } else if let point = result.point, preferences.shouldHighlight(action) {
+            self = .ring(center: coordinates.appKitPoint(fromQuartz: point), preferences: preferences)
+        } else {
+            self = .none
+        }
+    }
+}
+
+// Even a silent action supersedes any pending dismissal.
+struct FeedbackSequence {
+    private var latest: UInt64 = 0
+
+    mutating func advance() -> UInt64 {
+        latest &+= 1
+        return latest
+    }
+
+    func isCurrent(_ token: UInt64) -> Bool { token == latest }
+}

@@ -1,0 +1,85 @@
+import CoreGraphics
+import XCTest
+
+final class PointerFeedbackTests: XCTestCase {
+    @MainActor
+    private func feedback(
+        _ action: PointerAction, _ result: PointerResult, _ preferences: HighlightPreferences
+    ) -> PointerFeedback {
+        PointerFeedback(action: action, result: result, coordinates: DisplayCoordinates(primaryHeight: 900),
+                        preferences: preferences)
+    }
+
+    @MainActor
+    func testDefaultRingUsesActualLandingEvenWhenAlreadyCentered() async {
+        let settings = HighlightPreferences()
+        XCTAssertTrue(settings.automatic)
+        XCTAssertEqual(settings.color, .blue)
+        XCTAssertEqual(settings.duration, 0.6)
+        let expected = PointerFeedback.ring(center: CGPoint(x: -120.5, y: 930), preferences: settings)
+        for moved in [true, false] {
+            let landing = PointerResult(point: CGPoint(x: -120.5, y: -30), moved: moved)
+            XCTAssertEqual(feedback(.jump(2), landing, settings), expected)
+            XCTAssertEqual(feedback(.goBack, landing, settings), expected)
+        }
+    }
+
+    @MainActor
+    func testDisablingAutomaticHighlightStillAllowsLocate() async {
+        var settings = HighlightPreferences()
+        settings.automatic = false
+        let result = PointerResult(point: CGPoint(x: 80, y: 100), moved: true)
+        XCTAssertEqual(feedback(.jump(1), result, settings), .none)
+        XCTAssertEqual(feedback(.goBack, result, settings), .none)
+        let locate = PointerResult(point: CGPoint(x: 80, y: 100))
+        XCTAssertEqual(feedback(.locate, locate, settings),
+                       .ring(center: CGPoint(x: 80, y: 800), preferences: settings))
+    }
+
+    @MainActor
+    func testEachRingKeepsThePositionColorAndDurationAtTriggerTime() async {
+        var settings = HighlightPreferences()
+        settings.color = .orange
+        settings.duration = 1.2
+        let first = settings
+        let ring = feedback(.locate, PointerResult(point: .zero), settings)
+        settings.color = .purple
+        settings.duration = 0.4
+        let next = feedback(.locate, PointerResult(point: CGPoint(x: 60, y: 40)), settings)
+        XCTAssertEqual(ring, .ring(center: CGPoint(x: 0, y: 900), preferences: first))
+        XCTAssertEqual(next, .ring(center: CGPoint(x: 60, y: 860), preferences: settings))
+    }
+
+    @MainActor
+    func testFailuresShowDistinctNoticesEvenWithAutomaticHighlightOff() async {
+        let failures: [(PointerAction, PointerFailure)] = [
+            (.goBack, .noReturnPoint), (.goBack, .offline), (.jump(2), .offline),
+            (.goBack, .outOfBounds), (.goBack, .unconfirmed), (.jump(1), .unassigned),
+            (.jump(2), .unknownIdentity), (.jump(3), .moveFailed), (.jump(1), .layoutUnavailable)
+        ]
+        var settings = HighlightPreferences()
+        var messages = Set<String>()
+        for (action, reason) in failures {
+            let result = PointerResult(failure: reason)
+            let message = action.message(for: result)
+            XCTAssertFalse(message.isEmpty)
+            XCTAssertTrue(messages.insert(message).inserted)
+            for automatic in [true, false] {
+                settings.automatic = automatic
+                XCTAssertEqual(feedback(action, result, settings), .notice(message))
+            }
+        }
+    }
+
+    @MainActor
+    func testOnlyNewestDismissalCanHideFeedbackDuringBurst() async {
+        var sequence = FeedbackSequence()
+        let first = sequence.advance()
+        XCTAssertTrue(sequence.isCurrent(first))
+        let second = sequence.advance()
+        let latest = sequence.advance()
+        XCTAssertFalse(sequence.isCurrent(second))
+        XCTAssertFalse(sequence.isCurrent(first))
+        XCTAssertTrue(sequence.isCurrent(latest))
+    }
+}

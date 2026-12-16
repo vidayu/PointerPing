@@ -3,6 +3,29 @@ import XCTest
 
 final class PointerMenuTests: XCTestCase {
     @MainActor
+    func testHighlightMenuReflectsCurrentSessionOnly() async throws {
+        guard #available(macOS 14.4, *) else {
+            throw XCTSkip("NSHostingMenu is available on macOS 14.4 and later")
+        }
+        let state = PointerMenuState()
+        let menu = NSHostingMenu(rootView: PointerMenu(state: state))
+        func checkedTitles() throws -> [String] {
+            menu.update()
+            let options = try XCTUnwrap(menu.item(withTitle: "光圈（仅本次运行）")?.submenu)
+            options.update()
+            return options.items.filter { $0.state == .on }.map(\.title)
+        }
+        XCTAssertEqual(try checkedTitles(), ["跳屏和返回时自动高亮", "蓝色", "0.6 秒"])
+        state.highlights.automatic = false
+        state.highlights.color = .purple
+        state.highlights.duration = 1.2
+        await Task.yield()
+        XCTAssertEqual(try checkedTitles(), ["紫色", "1.2 秒"])
+        XCTAssertTrue(state.highlights.shouldHighlight(.locate))
+        XCTAssertEqual(PointerMenuState().highlights, HighlightPreferences())
+    }
+
+    @MainActor
     func testSingleConflictStaysVisibleAfterAnotherAction() async {
         let state = PointerMenuState()
         var statuses = Dictionary(uniqueKeysWithValues: PointerAction.defaults.map { ($0, OSStatus(0)) })
