@@ -21,10 +21,40 @@ final class PointerModelTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyLocateHotKeyRequestsDirectionsIncludingAfterRebinding() async throws {
+        let backend = FakeHotKeyBackend()
+        let model = try makeModel(backend)
+        var requests: [Bool] = []
+        model.start { action, source in requests.append(source.showsDirections(for: action)) }
+        defer { model.stop() }
+        for action in PointerAction.defaults {
+            let combo = try XCTUnwrap(model.preferences.shortcuts[action])
+            let id = try XCTUnwrap(backend.active[combo])
+            backend.receive?(id, true)
+            backend.receive?(id, true)
+            backend.receive?(id, false)
+            model.trigger(action)
+        }
+        XCTAssertEqual(requests, PointerAction.defaults.flatMap { [$0 == .locate, false] })
+
+        requests.removeAll()
+        model.highlights.automatic = false
+        model.record(.locate)
+        model.capture(custom)
+        let id = try XCTUnwrap(backend.active[custom])
+        backend.receive?(id, true)
+        backend.receive?(id, false)
+        model.togglePause()
+        backend.receive?(id, true)
+        model.trigger(.locate)
+        XCTAssertEqual(requests, [true, false])
+    }
+
+    @MainActor
     func testMenuCommandsAreNeverTakenOverByGlobalShortcuts() async throws {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
-        model.start { _ in }
+        model.start { _, _ in }
         let original = backend.active
         for code in [kVK_ANSI_Q, kVK_ANSI_Comma] {
             model.record(.locate)
@@ -40,7 +70,7 @@ final class PointerModelTests: XCTestCase {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
         var actions: [PointerAction] = []
-        model.start { actions.append($0) }
+        model.start { action, _ in actions.append(action) }
         let original = model.preferences
         let locate = try XCTUnwrap(original.shortcuts[.locate])
         let id = try XCTUnwrap(backend.active[locate])
@@ -65,7 +95,7 @@ final class PointerModelTests: XCTestCase {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
         var actions: [PointerAction] = []
-        model.start { actions.append($0) }
+        model.start { action, _ in actions.append(action) }
         let old = try XCTUnwrap(model.preferences.shortcuts[.goBack])
         model.record(.goBack)
         model.capture(custom)
@@ -85,7 +115,7 @@ final class PointerModelTests: XCTestCase {
         model.stop()
 
         let restarted = try makeModel(backend)
-        restarted.start { _ in }
+        restarted.start { _, _ in }
         XCTAssertEqual(restarted.preferences.shortcuts[.goBack], custom)
         XCTAssertEqual(restarted.highlights, highlights)
         XCTAssertNil(restarted.storageError)
@@ -98,7 +128,7 @@ final class PointerModelTests: XCTestCase {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
         var actions: [PointerAction] = []
-        model.start { actions.append($0) }
+        model.start { action, _ in actions.append(action) }
         model.record(.jump(3))
         model.togglePause()
         XCTAssertTrue(model.isPaused)
@@ -126,7 +156,7 @@ final class PointerModelTests: XCTestCase {
         let backend = FakeHotKeyBackend()
         let model = try makeModel(backend)
         var actions: [PointerAction] = []
-        model.start { actions.append($0) }
+        model.start { action, _ in actions.append(action) }
         model.record(.jump(1))
         model.capture(custom)
         let id = try XCTUnwrap(backend.active[custom])
@@ -166,7 +196,7 @@ final class PointerModelTests: XCTestCase {
         let store = try setUpThreeScreens(on: model)
         let middle = try XCTUnwrap(model.layout?.bindings.entries.first { $0.number == 2 })
         var actions: [PointerAction] = []
-        model.start { actions.append($0) }
+        model.start { action, _ in actions.append(action) }
         model.record(.jump(1))
         model.capture(custom)
         let shortcuts = model.preferences.shortcuts

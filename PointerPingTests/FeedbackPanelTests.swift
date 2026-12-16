@@ -5,7 +5,7 @@ import XCTest
 private final class OffscreenPanel: FeedbackPanel {
     private(set) var dismissals = 0
 
-    override func orderFrontRegardless() {}
+    override func showOverlay(_ panel: OverlayPanel) {}
 
     override func dismiss() {
         dismissals += 1
@@ -15,17 +15,85 @@ private final class OffscreenPanel: FeedbackPanel {
 
 final class FeedbackPanelTests: XCTestCase {
     @MainActor
+    func testCurrentLayoutPlacesOneHintOnEachOtherExtendedScreen() async throws {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { throw XCTSkip("No screen available") }
+        let ids = try screens.map {
+            try XCTUnwrap($0.deviceDescription[.init("NSScreenNumber")] as? NSNumber).uint32Value
+        }
+        let mirrored = ids.contains { CGDisplayIsInMirrorSet($0) != 0 }
+        for target in screens {
+            let point = CGPoint(x: target.frame.midX, y: target.frame.midY)
+            let hints = DirectionHint.current(at: point)
+            XCTAssertEqual(hints.count, mirrored ? 0 : screens.count - 1)
+            for screen in screens {
+                let onScreen = hints.filter { screen.visibleFrame.contains($0.frame) }
+                XCTAssertEqual(onScreen.count, mirrored || screen === target ? 0 : 1)
+            }
+        }
+    }
+
+    @MainActor
+    func testArrowsPointOutwardInsideVisibleFrameAndStayPassive() async throws {
+        let area = CGRect(x: -1760, y: -390, width: 1728, height: 1050)
+        let preferences = HighlightPreferences(automatic: false, color: .purple, duration: 1.2)
+        for direction in DisplayDirection.allCases {
+            let hint = try XCTUnwrap(DirectionHint(direction: direction, visibleFrame: area))
+            let panel = DirectionPanel(hint: hint, preferences: preferences)
+            XCTAssertTrue(area.contains(panel.frame))
+            XCTAssertTrue(panel.ignoresMouseEvents)
+            XCTAssertFalse(panel.canBecomeKey)
+            XCTAssertFalse(panel.canBecomeMain)
+            XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+            XCTAssertTrue(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary]))
+            let vector = direction.unitOffset
+            XCTAssertEqual(panel.frame.midX, area.midX + vector.x * (area.width / 2 - 62), accuracy: 1)
+            XCTAssertEqual(panel.frame.midY, area.midY + vector.y * (area.height / 2 - 62), accuracy: 1)
+            let badge = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first)
+            XCTAssertEqual(badge.animation(forKey: "direction")?.duration, preferences.duration)
+            let arrow = try XCTUnwrap(badge.sublayers?.first as? CAShapeLayer)
+            let tip = CGPoint(x: 1, y: 0).applying(arrow.affineTransform())
+            let length = hypot(vector.x, vector.y)
+            XCTAssertEqual(tip.x, vector.x / length, accuracy: 0.0001)
+            XCTAssertEqual(tip.y, vector.y / length, accuracy: 0.0001)
+        }
+        XCTAssertNil(DirectionHint(direction: .up, visibleFrame: .zero))
+    }
+
+    @MainActor
+    func testNewFeedbackAndInterruptionsRemoveEveryArrow() async throws {
+        let panel = OffscreenPanel()
+        let area = CGRect(x: 0, y: 0, width: 1600, height: 900)
+        let left = try XCTUnwrap(DirectionHint(direction: .right, visibleFrame: area))
+        let right = try XCTUnwrap(DirectionHint(direction: .left, visibleFrame: area.offsetBy(dx: 3200, dy: 0)))
+        let highlight = PointerFeedback.highlight(center: CGPoint(x: 2510, y: 220), preferences: .init())
+        for next: PointerFeedback in [.none, .notice("原屏未连接"), highlight] {
+            panel.present(highlight, directions: [left, right])
+            XCTAssertEqual(panel.directionPanels.map(\.frame), [left.frame, right.frame])
+            panel.present(next)
+            XCTAssertTrue(panel.directionPanels.isEmpty)
+        }
+        panel.present(highlight, directions: [left, right])
+        panel.dismiss()
+        XCTAssertTrue(panel.directionPanels.isEmpty)
+    }
+
+    @MainActor
     func testOnlyLatestHighlightDismissesAfterItsOwnDuration() async throws {
         let panel = OffscreenPanel()
         let fast = HighlightPreferences(duration: 0.4)
         let slow = HighlightPreferences(duration: 1.2, style: .corners)
-        panel.present(.highlight(center: .zero, preferences: fast))
+        let hint = try XCTUnwrap(DirectionHint(direction: .right,
+                                               visibleFrame: CGRect(x: -1600, y: 0, width: 1600, height: 900)))
+        panel.present(.highlight(center: .zero, preferences: fast), directions: [hint])
         await Task.yield()
-        panel.present(.highlight(center: CGPoint(x: 240, y: 180), preferences: slow))
+        panel.present(.highlight(center: CGPoint(x: 240, y: 180), preferences: slow), directions: [hint])
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(panel.dismissals, 0)
+        XCTAssertEqual(panel.directionPanels.count, 1)
         try await Task.sleep(for: .milliseconds(800))
         XCTAssertEqual(panel.dismissals, 1)
+        XCTAssertTrue(panel.directionPanels.isEmpty)
     }
 
     @MainActor

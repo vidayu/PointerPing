@@ -1,17 +1,12 @@
 import AppKit
 import QuartzCore
 
-// One window owns both kinds of feedback. Ordering it never activates the app.
-class FeedbackPanel: NSPanel {
+// All feedback windows must stay passive, including on other displays.
+class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    private let pulse = CALayer()
-    private let notice = NoticeView()
-    private var sequence = FeedbackSequence()
-    private var dismissal: Task<Void, Never>?
-
-    init(diameter: CGFloat = 160) {
+    init(diameter: CGFloat) {
         let rect = CGRect(x: 0, y: 0, width: diameter, height: diameter)
         super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -25,26 +20,41 @@ class FeedbackPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
                               .canJoinAllApplications, .ignoresCycle]
 
-        let view = NSView(frame: rect)
-        view.wantsLayer = true
-        contentView = view
-        pulse.bounds = rect
-        pulse.opacity = 0
-        view.layer?.addSublayer(pulse)
-        view.addSubview(notice)
-        notice.isHidden = true
+        contentView = NSView(frame: rect)
+        contentView?.wantsLayer = true
     }
 
     // Edge clipping is fine, but the highlight must stay centered on the pointer.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
+}
+
+class FeedbackPanel: OverlayPanel {
+    private let pulse = CALayer()
+    private let notice = NoticeView()
+    private var sequence = FeedbackSequence()
+    private var dismissal: Task<Void, Never>?
+    private(set) var directionPanels: [DirectionPanel] = []
+
+    override init(diameter: CGFloat = 160) {
+        super.init(diameter: diameter)
+        pulse.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        pulse.opacity = 0
+        contentView?.layer?.addSublayer(pulse)
+        notice.isHidden = true
+        contentView?.addSubview(notice)
+    }
+
+    func showOverlay(_ panel: OverlayPanel) {
+        panel.orderFrontRegardless()
+    }
 
     func dismiss() {
         present(.none)
     }
 
-    func present(_ feedback: PointerFeedback, pointer: CGPoint? = nil) {
+    func present(_ feedback: PointerFeedback, pointer: CGPoint? = nil, directions: [DirectionHint] = []) {
         let token = sequence.advance()
         dismissal?.cancel()
         dismissal = nil
@@ -56,6 +66,9 @@ class FeedbackPanel: NSPanel {
         notice.layer?.removeAllAnimations()
         notice.isHidden = true
         if isVisible { orderOut(nil) }
+        // Share the pulse's dismissal token. A silent action also clears every arrow.
+        for panel in directionPanels { panel.orderOut(nil) }
+        directionPanels.removeAll()
 
         let duration: TimeInterval
         switch feedback {
@@ -69,6 +82,11 @@ class FeedbackPanel: NSPanel {
             pulse.position = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
             pulse.contentsScale = backingScaleFactor
             preferences.style.animate(on: pulse, color: preferences.color.nsColor, duration: duration)
+            for hint in directions {
+                let arrow = DirectionPanel(hint: hint, preferences: preferences)
+                directionPanels.append(arrow)
+                showOverlay(arrow)
+            }
         case .notice(let text):
             let point = pointer ?? NSEvent.mouseLocation
             let screens = NSScreen.screens
@@ -87,7 +105,7 @@ class FeedbackPanel: NSPanel {
             fade.fillMode = .forwards
             notice.layer?.add(fade, forKey: "notice")
         }
-        orderFrontRegardless()
+        showOverlay(self)
 
         dismissal = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }

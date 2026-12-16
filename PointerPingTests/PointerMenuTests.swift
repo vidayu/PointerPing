@@ -95,7 +95,7 @@ final class PointerMenuTests: XCTestCase {
     func testActionMenuHasOneRowPerDisplayAndNativeShortcuts() async throws {
         let state = try makeModel(FakeHotKeyBackend())
         state.layout = layout()
-        state.start { _ in }
+        state.start { _, _ in }
         let menu = try makeMenu(state)
         let entries = menu.items.filter { !$0.isSeparatorItem }
         XCTAssertEqual(entries.map(\.title), [
@@ -118,7 +118,7 @@ final class PointerMenuTests: XCTestCase {
         let state = try makeModel(backend)
         state.layout = layout()
         var clicks: [PointerAction] = []
-        state.start { clicks.append($0) }
+        state.start { action, _ in clicks.append(action) }
         let menu = try makeMenu(state)
         state.record(.locate)
         state.captureKey(UInt16(kVK_Escape), flags: [])
@@ -153,7 +153,7 @@ final class PointerMenuTests: XCTestCase {
         let state = try makeModel(backend)
         state.layout = layout()
         var clicks: [PointerAction] = []
-        state.start { clicks.append($0) }
+        state.start { action, _ in clicks.append(action) }
         let menu = try makeMenu(state)
         let conflict = try item("跳到 2", in: menu)
         XCTAssertTrue(conflict.title.contains("注册失败"))
@@ -173,7 +173,7 @@ final class PointerMenuTests: XCTestCase {
     @MainActor
     func testMenuRefreshesAfterLaunchDisconnectAndReconnect() async throws {
         let state = try makeModel(FakeHotKeyBackend())
-        state.start { _ in }
+        state.start { _, _ in }
         let menu = try makeMenu(state)
         XCTAssertTrue(menu.items.contains { $0.title == "正在识别显示器…" })
         let online = layout()
@@ -197,7 +197,7 @@ final class PointerMenuTests: XCTestCase {
     @MainActor
     func testKeypadShortcutIsNamedWithoutClaimingNumberRow() async throws {
         let state = try makeModel(FakeHotKeyBackend())
-        state.start { _ in }
+        state.start { _, _ in }
         let menu = try makeMenu(state)
         state.record(.locate)
         state.captureKey(UInt16(kVK_ANSI_Keypad0), flags: [.control, .command, .numericPad])
@@ -216,7 +216,7 @@ final class PointerMenuTests: XCTestCase {
         try store.save(screens.bindings)
         state.layout = screens
         var clicks: [PointerAction] = []
-        state.start { clicks.append($0) }
+        state.start { action, _ in clicks.append(action) }
         let menu = try makeMenu(state)
         XCTAssertTrue(state.swapNumbers(1, 3))
         await Task.yield()
@@ -234,7 +234,7 @@ final class PointerMenuTests: XCTestCase {
         let origin = CGPoint(x: 80, y: 120)
         var cursor = origin
         var moves: [CGPoint] = []
-        state.start { [weak state] action in
+        state.start { [weak state] action, _ in
             _ = state?.perform(action, read: { cursor }, move: { point in
                 cursor = point
                 moves.append(point)
