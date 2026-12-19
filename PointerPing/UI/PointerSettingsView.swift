@@ -11,8 +11,7 @@ struct PointerSettingsView: View {
     private var contentHeight: CGFloat {
         switch tab {
         case .displays: 400
-        case .shortcuts: state.shortcutActions.count > PointerAction.defaults.count ? 500 : 400
-        case .general: 500
+        case .shortcuts, .general: 500
         }
     }
 
@@ -74,7 +73,7 @@ struct PointerSettingsView: View {
             ScrollViewReader { reader in
                 Form {
                     Section {
-                        ForEach(state.shortcutActions, id: \.self) { action in
+                        ForEach(orderedShortcuts, id: \.self) { action in
                             shortcutRow(action).id(action)
                         }
                     } header: {
@@ -99,7 +98,7 @@ struct PointerSettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
 
-                Button("恢复默认快捷键…") {
+                Button("全部恢复默认…") {
                     state.cancelRecording()
                     confirmingShortcutReset = true
                 }
@@ -109,45 +108,61 @@ struct PointerSettingsView: View {
             }
             .padding(.horizontal, 20).padding(.bottom, 10)
         }
-        .alert("恢复默认快捷键？", isPresented: $confirmingShortcutReset) {
-            Button("恢复默认快捷键", role: .destructive) { _ = state.restoreDefaultShortcuts() }
+        .alert("恢复所有默认快捷键？", isPresented: $confirmingShortcutReset) {
+            Button("全部恢复默认", role: .destructive) { _ = state.restoreDefaultShortcuts() }
             Button("取消", role: .cancel) {}
         } message: {
-            if state.preferences.shortcuts.keys.contains(where: { $0.defaultCombo == nil }) {
-                Text("所有自定义快捷键将被清除，10 号及以上屏幕将恢复为「未分配」。屏幕编号和其他设置保持不变。")
-            } else {
-                Text("所有自定义快捷键将恢复为默认值。屏幕编号、跳转落点和高亮设置保持不变。")
-            }
+            let locate = PointerAction.locate.defaultCombo?.label ?? "未分配"
+            Text("将清除所有自定义快捷键。「找到鼠标」恢复为 \(locate)，10 号及以上屏幕恢复为「未分配」。屏幕编号和其他设置保持不变。")
         }
+    }
+
+    private var orderedShortcuts: [PointerAction] {
+        [.locate, .goBack] + state.shortcutActions.filter { $0 != .locate && $0 != .goBack }
     }
 
     private func shortcutRow(_ action: PointerAction) -> some View {
         let recording = state.recording == action
         let title = action.title(for: state.jumpDestination)
         let code = state.registration[action] ?? 0
-        return HStack {
-            Text(title)
-            Spacer()
-            if state.shortcutCombo(for: action) == nil, let suggested = action.defaultCombo,
-               code != 0 || state.preferences.shortcuts.values.contains(suggested) {
-                Label("\(suggested.label) 不可用", systemImage: "exclamationmark.triangle.fill")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                if state.canRestoreShortcut(action) {
+                    let target = action.defaultCombo?.label ?? "未分配"
+                    Button("恢复为 \(target)") { state.restoreDefaultShortcut(action) }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .accessibilityLabel("\(title)，恢复为 \(target)")
+                }
+                Button {
+                    if recording { state.cancelRecording() } else { state.record(action) }
+                } label: {
+                    Text(verbatim: recording ? "请按组合键…" : state.shortcut(for: action))
+                        .monospacedDigit().frame(minWidth: 108)
+                        .foregroundStyle(recording ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("\(title)，\(recording ? "取消录制" : "录制快捷键")")
+                .accessibilityValue(state.shortcut(for: action))
+            }
+            if state.shortcutCombo(for: action) == nil, let suggested = action.defaultCombo {
+                Label("\(suggested.label) 不可用，可点按「未分配」录制其他快捷键。", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
-                    .help("默认组合无法使用，请点击“未分配”录制其他快捷键。")
             } else if code != 0 {
-                Label("注册失败", systemImage: "exclamationmark.triangle.fill")
+                Label("注册失败，可录制其他快捷键，或暂停后恢复快捷键重试。", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
-                    .help("系统拒绝了该组合（\(code)），请录制其他快捷键。")
+                    .help("系统拒绝了该组合（\(code)）。")
             }
-            Button {
-                if recording { state.cancelRecording() } else { state.record(action) }
-            } label: {
-                Text(verbatim: recording ? "请按组合键…" : state.shortcut(for: action))
-                    .monospacedDigit().frame(minWidth: 108)
-                    .foregroundStyle(recording ? Color.accentColor : Color.primary)
+            if action == .locate {
+                Text("轻按找鼠标，按住持续显示，松开收起。标记停在按下时的位置，最长 \(LocateTiming.limitSeconds) 秒。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if state.shortcutCombo(for: action) == .legacyLocate, let target = action.defaultCombo {
+                    Text("已保留旧版快捷键。点按「恢复为 \(target.label)」可换用左手组合。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("\(title)，\(recording ? "取消录制" : "录制快捷键")")
-            .accessibilityValue(state.shortcut(for: action))
         }
     }
 
@@ -184,7 +199,7 @@ struct PointerSettingsView: View {
                 LabeledContent("高亮颜色") {
                     HighlightColorOptions(selection: $state.highlights.color)
                 }
-                Picker("提示时长", selection: $state.highlights.duration) {
+                Picker("短按与跳屏时长", selection: $state.highlights.duration) {
                     ForEach(HighlightPace.allCases, id: \.self) { pace in
                         Text(pace.title).tag(pace.rawValue)
                     }
@@ -196,9 +211,11 @@ struct PointerSettingsView: View {
                 let landing = state.highlights.timing(for: .landing).duration
                 let locate = state.highlights.timing(for: .locate).duration
                 if state.highlights.automatic {
-                    Text("跳屏与返回 \(landing, specifier: "%.1f") 秒，原地定位与预览 \(locate, specifier: "%.1f") 秒。")
+                    Text("跳屏与返回 \(landing, specifier: "%.1f") 秒，短按定位与预览 \(locate, specifier: "%.1f") 秒。")
+                } else if !state.isPaused, state.registration[.locate] == 0 {
+                    Text("短按 \(state.shortcut(for: .locate)) 仍可找到鼠标。短按定位与预览 \(locate, specifier: "%.1f") 秒。")
                 } else {
-                    Text("按 \(state.shortcut(for: .locate)) 仍能原地定位。定位与预览 \(locate, specifier: "%.1f") 秒。")
+                    Text("仍可从菜单找到鼠标。单次定位与预览 \(locate, specifier: "%.1f") 秒。")
                 }
             }
             Section {

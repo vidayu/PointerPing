@@ -10,6 +10,7 @@ final class FakeHotKeyBackend: HotKeyBackend {
     var active: [KeyCombo: UInt32] = [:]
     var unavailable: Set<KeyCombo> = []
     var removalFailure: UInt32?
+    var failedRemovalsRemaining = 0
     var operations: [Operation] = []
 
     func install(_ receive: @escaping @MainActor (UInt32, Bool) -> Void) -> OSStatus {
@@ -29,6 +30,10 @@ final class FakeHotKeyBackend: HotKeyBackend {
     func unregister(_ id: UInt32) -> OSStatus {
         guard let combo = active.first(where: { $0.value == id })?.key else { return OSStatus(paramErr) }
         operations.append(.unregister(combo))
+        if failedRemovalsRemaining > 0 {
+            failedRemovalsRemaining -= 1
+            return OSStatus(paramErr)
+        }
         guard removalFailure != id else { return OSStatus(paramErr) }
         active[combo] = nil
         return noErr
@@ -46,8 +51,8 @@ final class GlobalHotKeysTests: XCTestCase {
     func testDefaultShortcutsMatchPhysicalKeys() {
         let actions: [PointerAction] = [.jump(1), .jump(2), .jump(3), .locate, .goBack]
         XCTAssertEqual(PointerAction.defaults, actions)
-        XCTAssertEqual(actions.compactMap { $0.defaultCombo?.label }, ["⌃⌘1", "⌃⌘2", "⌃⌘3", "⌃⌘0", "⌃⌘`"])
-        let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_0, kVK_ANSI_Grave]
+        XCTAssertEqual(actions.compactMap { $0.defaultCombo?.label }, ["⌃⌘1", "⌃⌘2", "⌃⌘3", "⌃⌘C", "⌃⌘`"])
+        let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_C, kVK_ANSI_Grave]
         XCTAssertEqual(actions.compactMap(\.defaultKeyCode), codes.map { UInt32($0) })
     }
 
@@ -81,6 +86,34 @@ final class GlobalHotKeysTests: XCTestCase {
         backend.receive?(old, true)
         XCTAssertTrue(keys.stop())
         XCTAssertTrue(backend.active.isEmpty)
+    }
+
+    @MainActor
+    func testReleaseRequiresAMatchingPressFromTheCurrentRegistration() async throws {
+        let backend = FakeHotKeyBackend()
+        let keys = GlobalHotKeys(backend: backend)
+        var presses: [PointerAction] = []
+        var releases: [PointerAction] = []
+        _ = keys.start([.locate: first]) { presses.append($0) } onRelease: { releases.append($0) }
+        defer { keys.stop() }
+        let old = try XCTUnwrap(backend.active[first])
+        backend.receive?(old, false)
+        backend.receive?(old, true)
+        backend.receive?(old, true)
+        XCTAssertEqual(keys.replace(.locate, with: other), noErr)
+        let current = try XCTUnwrap(backend.active[other])
+        backend.receive?(current, true)
+        backend.receive?(old, false)
+        backend.receive?(current, true)
+        XCTAssertTrue(releases.isEmpty)
+        backend.receive?(current, false)
+        backend.receive?(current, false)
+        XCTAssertEqual(presses, [.locate, .locate])
+        XCTAssertEqual(releases, [.locate])
+        backend.receive?(current, true)
+        keys.resetPressedKeys()
+        backend.receive?(current, false)
+        XCTAssertEqual(releases, [.locate])
     }
 
     @MainActor

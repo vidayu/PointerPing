@@ -6,6 +6,8 @@ struct KeyCombo: Codable, Hashable, Sendable {
     let keyCode: UInt32
     let modifiers: UInt32
 
+    static let legacyLocate = KeyCombo(keyCode: UInt32(kVK_ANSI_0), modifiers: UInt32(controlKey | cmdKey))
+
     private static let modifierKeys: [
         (flag: NSEvent.ModifierFlags, mask: UInt32, glyph: String, menu: SwiftUI.EventModifiers)
     ] = [
@@ -128,7 +130,7 @@ extension PointerAction {
         case .jump(8): UInt32(kVK_ANSI_8)
         case .jump(9): UInt32(kVK_ANSI_9)
         case .jump: nil
-        case .locate: UInt32(kVK_ANSI_0)
+        case .locate: UInt32(kVK_ANSI_C)
         case .goBack: UInt32(kVK_ANSI_Grave)
         }
     }

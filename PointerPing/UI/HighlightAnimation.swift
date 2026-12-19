@@ -15,6 +15,7 @@ final class HighlightAnimation {
     let layer = CALayer()
     private var cache: [HighlightStyle: Artwork] = [:]
     private var active: Artwork?
+    private var pendingTiming: HighlightTiming?
 
     init(diameter: CGFloat) {
         layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
@@ -22,13 +23,16 @@ final class HighlightAnimation {
     }
 
     func stop() {
-        // Removing the opacity animation restores zero opacity, even for a notice.
+        pendingTiming = nil
+        layer.opacity = 0
+        layer.transform = CATransform3DIdentity
         layer.removeAnimation(forKey: "ping")
-        active?.accent.removeAnimation(forKey: "contract")
-        active?.glow?.removeAnimation(forKey: "contract")
+        layer.removeAnimation(forKey: "expand")
+        active?.layers.forEach { $0.removeAnimation(forKey: "contract") }
     }
 
-    func play(_ preferences: HighlightPreferences, timing: HighlightTiming, at point: CGPoint, scale: CGFloat) {
+    func play(_ preferences: HighlightPreferences, timing: HighlightTiming, at point: CGPoint, scale: CGFloat,
+              pendingHold: Bool = false) {
         layer.position = point
         layer.contentsScale = scale
         let artwork = artwork(for: preferences.style)
@@ -43,6 +47,10 @@ final class HighlightAnimation {
         let color = preferences.color.nsColor
         shape.strokeColor = color.cgColor
         let locating = timing.intent == .locate
+        pendingTiming = pendingHold && locating ? timing : nil
+        // Stay visible even if the main thread processes the hold decision late.
+        layer.opacity = pendingTiming == nil ? 0 : 1
+        layer.add(opacityAnimation(timing), forKey: "ping")
         guard let start = locating ? artwork.locateStart : artwork.landingStart else {
             expandRing(timing: timing)
             return
@@ -57,14 +65,40 @@ final class HighlightAnimation {
         contract.toValue = shape.path
         contract.duration = timing.contractionDuration
         contract.timingFunction = .init(name: .easeOut)
-        shape.add(contract, forKey: "contract")
+        for stroke in artwork.layers where stroke is CAShapeLayer {
+            stroke.add(contract, forKey: "contract")
+        }
+    }
 
-        layer.add(opacityAnimation(timing), forKey: "ping")
+    func finishTap(elapsed: TimeInterval) {
+        guard let timing = pendingTiming else { return }
+        pendingTiming = nil
+        layer.opacity = 0
+        let fade = opacityAnimation(timing)
+        // Continue on the original timeline, including a release during the fade-in.
+        fade.timeOffset = elapsed
+        layer.add(fade, forKey: "ping")
+    }
+
+    func hold(elapsed: TimeInterval) {
+        guard let timing = pendingTiming else { return }
+        pendingTiming = nil
+        layer.opacity = 1
+        layer.removeAnimation(forKey: "ping")
+        // Inward strokes and their glow naturally finish at their model paths.
+        guard layer.animation(forKey: "expand") != nil else { return }
+        // A panel that has not yet rendered may not have a presentation layer.
+        let progress = min(1, max(0, elapsed / timing.duration))
+        let fallback = 1 - (1 - Self.initialScale) * (1 - progress) * (1 - progress)
+        let sampled = layer.presentation()?.transform.m11 ?? 1
+        let scale = sampled < 1 ? sampled : CGFloat(fallback)
+        layer.transform = CATransform3DMakeScale(scale, scale, 1)
+        layer.removeAnimation(forKey: "expand")
     }
 
     private func opacityAnimation(_ timing: HighlightTiming) -> CAKeyframeAnimation {
         let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [0, 1, 1, 0]
+        fade.values = [0, 1, 1, pendingTiming == nil ? 0 : 1]
         fade.keyTimes = [0, 0.055, NSNumber(value: timing.fadeStart), 1]
         fade.duration = timing.duration
         return fade
@@ -123,9 +157,13 @@ final class HighlightAnimation {
                               locateStart: circle(center, radius: 70),
                               landingStart: circle(center, radius: 46), glow: glow)
         case .corners:
-            let corners = stroke(brackets(center, offset: 23), width: 2.8)
+            let path = brackets(center, offset: 23)
+            let outline = stroke(path, width: 5.2)
+            outline.lineCap = .round
+            outline.strokeColor = NSColor.black.withAlphaComponent(0.55).cgColor
+            let corners = stroke(path, width: 2.8)
             corners.lineCap = .round
-            artwork = Artwork(layers: [corners], accent: corners,
+            artwork = Artwork(layers: [outline, corners], accent: corners,
                               locateStart: brackets(center, offset: 54), landingStart: brackets(center, offset: 39))
         case .classic:
             let path = CGPath(ellipseIn: bounds.insetBy(dx: 6, dy: 6), transform: nil)
@@ -159,15 +197,15 @@ final class HighlightAnimation {
         return path
     }
 
+    private static let initialScale = 0.26
+
     private func expandRing(timing: HighlightTiming) {
         let grow = CABasicAnimation(keyPath: "transform.scale")
         grow.duration = timing.duration
-        grow.fromValue = 0.26
+        grow.fromValue = Self.initialScale
         grow.toValue = timing.intent == .locate ? 1.0 : 0.72
-        grow.timingFunction = .init(name: .easeOut)
-        let animation = CAAnimationGroup()
-        animation.animations = [grow, opacityAnimation(timing)]
-        animation.duration = timing.duration
-        layer.add(animation, forKey: "ping")
+        // Quadratic ease-out matches the fallback when holding before the first render.
+        grow.timingFunction = .init(controlPoints: 1 / 3, 2 / 3, 2 / 3, 1)
+        layer.add(grow, forKey: "expand")
     }
 }

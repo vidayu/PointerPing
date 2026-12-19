@@ -85,6 +85,8 @@ struct DisplayBindingStore {
     let defaults: UserDefaults
     private let key = "PointerPing.displayBindings.v1"
 
+    var hasRecord: Bool { defaults.object(forKey: key) != nil }
+
     func load() throws -> DisplayBindings {
         guard let saved = defaults.object(forKey: key) else { return DisplayBindings() }
         guard let data = saved as? Data else { throw CocoaError(.coderReadCorrupt) }

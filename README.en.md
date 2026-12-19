@@ -8,9 +8,11 @@
 
 ![Three-display example. A ring highlights the pointer on the center display. The arrows on the displays to either side point toward it.](./assets/locate.svg)
 
-Press <kbd>⌃⌘0</kbd> and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
+Tap the Locate shortcut and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
 
 > **[Download v0.2.0](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0)** · [All releases](https://github.com/vidayu/PointerPing/releases)
+>
+> **v0.2.1 source build** uses <kbd>⌃⌘C</kbd> on fresh installs and lets you hold the shortcut to keep the highlight visible. Upgrades keep your existing shortcuts. To try the new one, choose **Settings → Shortcuts → Locate** (设置 → 快捷键 → 找到鼠标) and click **恢复为 ⌃⌘C**. The stable download above still defaults to <kbd>⌃⌘0</kbd>.
 
 ## Install
 
@@ -30,15 +32,15 @@ This release uses ad hoc signing and has not been notarized by Apple. macOS may 
 
 ## Default shortcuts
 
-<kbd>⌃</kbd> means Control and <kbd>⌘</kbd> means Command. Holding a shortcut triggers it once.
+<kbd>⌃</kbd> means Control and <kbd>⌘</kbd> means Command. The table shows the v0.2.1 source build. Holding Jump or Go Back triggers it once.
 
 | Action | Shortcut | What happens |
 | --- | --- | --- |
-| Locate | <kbd>⌃⌘0</kbd> | Highlights the pointer in place and shows directions on other extended displays. |
+| Locate | <kbd>⌃⌘C</kbd> | Tap to highlight the pointer. Hold to keep the marker and arrows on other extended displays visible. |
 | Jump | <kbd>⌃⌘1</kbd>, <kbd>⌃⌘2</kbd>, <kbd>⌃⌘3</kbd> | Moves the pointer to the center of the numbered display by default. |
 | Go back | <kbd>⌃⌘&#96;</kbd> | Returns to the start of the last jump. The backtick key is usually to the left of 1. |
 
-On a single display, press <kbd>⌃⌘0</kbd> to find the pointer in place or use that display’s number shortcut to bring it back to the center.
+The marker appears immediately. Hold for 0.3 seconds to keep the marker and arrows at their original positions. They fade over about 0.1 seconds on release, with a 10-second limit from the initial press. Release and press again to highlight a new position. Locate also works on one display, where the display’s number shortcut brings the pointer back to the center.
 
 All three actions are also available from the menu bar, even when shortcuts are paused (暂停快捷键). Only the Locate shortcut shows directions on other displays. Locating from the menu or previewing a style highlights the pointer alone.
 
@@ -79,7 +81,7 @@ A disconnected display keeps its number and shortcut. In **Settings → Displays
 <details>
 <summary>How do I resolve a conflict or reset my shortcuts?</summary>
 
-Choose another combination in Shortcuts. Some menu shortcuts in other apps can go undetected. Click **Restore default shortcuts** (恢复默认快捷键…) and confirm to reset all shortcuts. Displays 10 and up become unassigned. Display numbers and other preferences stay intact. If macOS rejects a replacement, PointerPing keeps your previous settings.
+Choose another combination in Shortcuts. Some menu shortcuts in other apps can go undetected. In v0.2.1, click **Restore** (恢复为…) on a row to reset just that action. Click **Reset all** (全部恢复默认…) and confirm to reset all shortcuts. Displays 10 and up become unassigned. Display numbers and other preferences stay intact. If macOS rejects a replacement, PointerPing keeps your previous settings.
 
 </details>
 
@@ -115,7 +117,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 The [packaging script](./scripts/build-dmg.sh) writes a universal DMG and SHA-256 checksum to `.build/releases/`. It runs locally, uploads nothing, and refuses to overwrite existing output.
 
 ```sh
-./scripts/build-dmg.sh 0.2.0
+./scripts/build-dmg.sh 0.2.1-local.1
 ```
 
 Debug symbols stay on the build machine. The script runs [privacy checks](./scripts/check-dmg-privacy.py) on the staged files, the DMG, and the uncompressed image. Packaging stops if a check fails or detects local build paths or debug files.

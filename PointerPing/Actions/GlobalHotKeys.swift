@@ -18,6 +18,7 @@ final class GlobalHotKeys {
     private var pendingRemovals: Set<UInt32> = []
     private var pressed: Set<PointerAction> = []
     private var onPress: (@MainActor (PointerAction) -> Void)?
+    private var onRelease: (@MainActor (PointerAction) -> Void)?
 
     init(backend: any HotKeyBackend = CarbonHotKeyBackend()) {
         self.backend = backend
@@ -25,7 +26,8 @@ final class GlobalHotKeys {
 
     func start(
         _ bindings: [PointerAction: KeyCombo],
-        onPress: @escaping @MainActor (PointerAction) -> Void
+        onPress: @escaping @MainActor (PointerAction) -> Void,
+        onRelease: (@MainActor (PointerAction) -> Void)? = nil
     ) -> [PointerAction: OSStatus] {
         guard self.onPress == nil else {
             return bindings.mapValues { _ in OSStatus(eventHotKeyExistsErr) }
@@ -37,6 +39,7 @@ final class GlobalHotKeys {
 
         // Keep the handler even if every initial combination is unavailable.
         self.onPress = onPress
+        self.onRelease = onRelease
         var results: [PointerAction: OSStatus] = [:]
         for (action, combo) in bindings {
             results[action] = replace(action, with: combo)
@@ -121,12 +124,17 @@ final class GlobalHotKeys {
         return status == noErr
     }
 
+    var hasPendingRemovals: Bool { !pendingRemovals.isEmpty }
+
     // While paused, validate a combination without leaving a global binding behind.
     func probe(_ combo: KeyCombo) -> OSStatus {
         retryRemovals()
         let id = Self.newID()
         let status = backend.register(combo, id: id)
-        return status == noErr ? retire(id) : status
+        guard status == noErr else { return status }
+        let removal = retire(id)
+        if removal != noErr { retryRemovals() }
+        return pendingRemovals.contains(id) ? removal : noErr
     }
 
     // Keep failed handles for another attempt. Their events no longer map to actions.
@@ -143,6 +151,7 @@ final class GlobalHotKeys {
     @discardableResult
     func stop() -> Bool {
         onPress = nil
+        onRelease = nil
         for binding in registered.values { _ = retire(binding.id) }
         registered.removeAll()
         resetPressedKeys()
@@ -163,7 +172,7 @@ final class GlobalHotKeys {
     private func receive(_ id: UInt32, isDown: Bool) {
         guard let action = registered.first(where: { $0.value.id == id })?.key else { return }
         if !isDown {
-            pressed.remove(action)
+            if pressed.remove(action) != nil { onRelease?(action) }
         } else if pressed.insert(action).inserted {
             onPress?(action)
         }

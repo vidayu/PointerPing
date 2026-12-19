@@ -22,8 +22,8 @@ struct PointerMenu: View {
             Text(verbatim: state.displayStatus)
         }
         Divider()
-        command(.locate, title: "原地定位")
-        command(.goBack, title: "返回上次位置", enabled: state.hasReturnPoint)
+        command(.locate)
+        command(.goBack, enabled: state.hasReturnPoint)
         Divider()
         if let error = state.storageError { Text(verbatim: error) }
         if let warning = state.pauseWarning { Text(verbatim: warning) }
@@ -38,7 +38,8 @@ struct PointerMenu: View {
             .keyboardShortcut("q")
     }
 
-    private func command(_ action: PointerAction, title: String, enabled: Bool = true) -> some View {
+    private func command(_ action: PointerAction, title: String? = nil, enabled: Bool = true) -> some View {
+        let title = title ?? action.title(for: state.jumpDestination)
         // Do not install a local equivalent when the global shortcut is unavailable.
         let combo = state.shortcutCombo(for: action)
         let registration = state.registration[action]
@@ -65,8 +66,8 @@ extension PointerAction {
         switch self {
         case .jump(let number):
             jumpDestination == .center ? "跳到 \(number) 号屏中央" : "跳到 \(number) 号屏"
-        case .locate: "原地定位"
-        case .goBack: "返回上次跳转起点"
+        case .locate: "找到鼠标"
+        case .goBack: "返回上次位置"
         }
     }
 
