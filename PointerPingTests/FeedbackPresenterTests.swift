@@ -26,8 +26,8 @@ final class FeedbackPresenterTests: XCTestCase {
             presenter.present(.highlight(center: point, preferences: settings))
             let panel = try XCTUnwrap(recorder.panels.dropFirst(side).first)
             let pulse = try XCTUnwrap(panel.activePulse)
-            let stroke = try XCTUnwrap(pulse.sublayers?.first as? CAShapeLayer)
-            XCTAssertEqual(pulse.sublayers?.count, 1)
+            let stroke = try XCTUnwrap(pulse.sublayers?.last as? CAShapeLayer)
+            XCTAssertEqual(pulse.sublayers?.count, 2)
             XCTAssertNotNil(stroke.animation(forKey: "contract"))
             if index < 2 {
                 strokes.append(stroke)

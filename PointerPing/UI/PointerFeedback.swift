@@ -29,6 +29,13 @@ enum HighlightIntent: Sendable {
     case landing, locate
 }
 
+enum LocateTiming {
+    static let holdThreshold: Duration = .milliseconds(300)
+    static let releaseFade: Duration = .milliseconds(100)
+    static let limitSeconds = 10
+    static let limit = Duration.seconds(limitSeconds)
+}
+
 // Raw values are the three durations saved by previous versions.
 enum HighlightPace: Double, CaseIterable {
     case short = 0.4, standard = 0.6, long = 1.2

@@ -14,6 +14,12 @@ struct Preferences: Codable, Equatable {
     var highlights = HighlightPreferences()
     var jumpDestination: JumpDestination = .center
 
+    static var legacy: Preferences {
+        var settings = Preferences()
+        settings.shortcuts[.locate] = .legacyLocate
+        return settings
+    }
+
     var isValid: Bool {
         Set(PointerAction.defaults).isSubset(of: shortcuts.keys) &&
         shortcuts.keys.allSatisfy { action in
@@ -65,8 +71,24 @@ struct PreferenceStore {
     let defaults: UserDefaults
     private let key = "PointerPing.preferences.v1"
 
-    func load() throws -> Preferences {
-        guard let value = defaults.object(forKey: key) else { return Preferences() }
+    func load(persistInitial: Bool = false) throws -> Preferences {
+        guard let value = defaults.object(forKey: key) else {
+            // v0.2.0 wrote display bindings on launch, but preferences only after an edit.
+            // The same fallback must apply when rechecking a pending change.
+            let displays = DisplayBindingStore(defaults: defaults)
+            if displays.hasRecord { return .legacy }
+            let initial = Preferences()
+            if persistInitial {
+                // Save the new default before the first display refresh can look like an upgrade.
+                try save(initial) {
+                    guard defaults.object(forKey: key) == nil, !displays.hasRecord else {
+                        throw CocoaError(.fileWriteFileExists)
+                    }
+                }
+                guard defaults.data(forKey: key) != nil else { throw CocoaError(.fileWriteUnknown) }
+            }
+            return initial
+        }
         guard let data = value as? Data else { throw CocoaError(.coderReadCorrupt) }
         let preferences = try JSONDecoder().decode(Preferences.self, from: data)
         guard preferences.isValid else { throw CocoaError(.coderReadCorrupt) }

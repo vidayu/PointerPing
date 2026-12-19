@@ -14,6 +14,21 @@ final class PreferenceStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    func testReadingOldDefaultsDoesNotRewriteStoredDataOrReplaceAnotherActionsC() throws {
+        let store = try makeStore()
+        var previous = Preferences.legacy
+        previous.shortcuts[.goBack] = PointerAction.locate.defaultCombo
+        previous.shortcuts[.jump(10)] = KeyCombo(keyCode: 1, flags: [.option, .command])
+        previous.jumpDestination = .lastPosition
+        previous.highlights = .init(automatic: false, color: .purple, style: .corners)
+        for preferences in [Preferences.legacy, previous] {
+            try store.save(preferences)
+            let saved = try XCTUnwrap(store.defaults.data(forKey: key))
+            XCTAssertEqual(try store.load(persistInitial: true), preferences)
+            XCTAssertEqual(store.defaults.data(forKey: key), saved)
+        }
+    }
+
     func testLegacyOrUnknownJumpDestinationPreservesShortcutsAndHighlights() throws {
         let store = try makeStore()
         XCTAssertEqual(try store.load().jumpDestination, .center)
@@ -104,6 +119,7 @@ final class PreferenceStoreTests: XCTestCase {
         let truncated = Data("{".utf8)
         store.defaults.set(truncated, forKey: key)
         XCTAssertThrowsError(try store.load())
+        XCTAssertThrowsError(try store.load(persistInitial: true))
         XCTAssertEqual(store.defaults.data(forKey: key), truncated)
     }
 

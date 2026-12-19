@@ -33,7 +33,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil
         )
         _ = refresh()
-        state.start { [weak self] action, source in self?.handle(action, from: source) }
+        state.start { [weak self] action, source in
+            self?.handle(action, from: source)
+        } onLocateRelease: { [weak self] in
+            self?.feedbackPresenter.releaseLocate()
+        } onLocateCancel: { [weak self] in
+            self?.feedbackPresenter.cancelLocate()
+        }
         let count = state.registration.values.filter { $0 == 0 }.count
         let attempted = state.registration.count
         log.notice("快捷键已就绪 \(count, privacy: .public)/\(attempted, privacy: .public)")
@@ -58,6 +64,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        state.cancelLocate()
         feedbackPresenter.reset()
         scheduleRefresh()
     }
@@ -70,6 +77,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func didWake(_ notification: Notification) {
+        feedbackPresenter.reset()
         state.resetInput()
         login.refresh()
         scheduleRefresh()
@@ -123,6 +131,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ action: PointerAction, from source: ActionSource) {
+        let pressedAt = source.showsDirections(for: action) ? ContinuousClock.now : nil
         let inBackground = !NSApp.isActive
         // The layout can change while the menu is open or before a deferred wake refresh.
         if action != .locate { _ = refresh(retries: 0) }
@@ -139,12 +148,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         let feedback = PointerFeedback(action: action, result: result, coordinates: coordinates,
                                        preferences: state.highlights)
         let hints: [DirectionHint]
-        if source.showsDirections(for: action), case .highlight(let center, _, .locate) = feedback {
+        if pressedAt != nil, case .highlight(let center, _, .locate) = feedback {
             hints = DirectionHint.current(at: center)
         } else {
             hints = []
         }
-        feedbackPresenter.present(feedback, pointer: lastRead, directions: hints)
+        feedbackPresenter.present(feedback, pointer: lastRead, directions: hints, locatePressedAt: pressedAt)
         let message = action.message(for: result, jumpDestination: state.jumpDestination)
         // Report only the result, never cursor coordinates or other app identities.
         log.notice("\(message, privacy: .public), background: \(inBackground), activated: \(NSApp.isActive)")

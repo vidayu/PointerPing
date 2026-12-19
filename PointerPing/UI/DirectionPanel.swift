@@ -20,13 +20,16 @@ extension DirectionHint {
 }
 
 final class DirectionPanel: OverlayPanel {
-    init(hint: DirectionHint, preferences: HighlightPreferences) {
+    private let group = CALayer()
+    private let tapDuration: TimeInterval
+    private static let fadeInFraction = 0.11
+
+    init(hint: DirectionHint, preferences: HighlightPreferences, awaitingRelease: Bool = false) {
+        tapDuration = preferences.timing(for: .locate).directionDuration
         super.init(diameter: hint.frame.width, center: CGPoint(x: hint.frame.midX, y: hint.frame.midY))
         setFrame(hint.frame, display: false)
 
-        let group = CALayer()
         group.frame = CGRect(origin: .zero, size: hint.frame.size)
-        group.opacity = 0
         let normal = hint.outward
         let glow = edgeGlow(in: group.bounds, normal: normal, color: preferences.color.nsColor)
         group.addSublayer(glow)
@@ -35,11 +38,55 @@ final class DirectionPanel: OverlayPanel {
         group.addSublayer(arrow)
         contentView?.layer?.addSublayer(group)
 
+        if awaitingRelease {
+            // The short guide would start fading at 210 ms, before the hold decision.
+            // Leave the model visible after the entrance, even if the decision runs late.
+            let entrance = CABasicAnimation(keyPath: "opacity")
+            entrance.fromValue = 0
+            entrance.toValue = 1
+            entrance.duration = tapDuration * Self.fadeInFraction
+            group.add(entrance, forKey: "direction")
+        } else {
+            finishTap(elapsed: 0)
+        }
+    }
+
+    func finishTap(elapsed: TimeInterval) {
+        guard elapsed < tapDuration else { return dismiss() }
+        // Continue at the original playhead, including taps released during fade-in.
+        // A late release compresses just the exit to keep the same end time.
+        let exitStart = max(0.6, elapsed / tapDuration)
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [0, 1, 1, 0]
-        fade.keyTimes = [0, 0.11, 0.6, 1]
-        fade.duration = preferences.timing(for: .locate).directionDuration
-        group.add(fade, forKey: "direction")
+        fade.keyTimes = [0, NSNumber(value: Self.fadeInFraction), NSNumber(value: exitStart), 1]
+        fade.duration = tapDuration
+        if elapsed > 0 {
+            fade.beginTime = group.convertTime(CACurrentMediaTime(), from: nil) - elapsed
+        }
+        end(with: fade)
+    }
+
+    func fadeOut(duration: TimeInterval) {
+        guard duration > 0 else { return dismiss() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = duration
+        end(with: fade)
+    }
+
+    func dismiss() {
+        end(with: nil)
+        if isVisible { orderOut(nil) }
+    }
+
+    private func end(with animation: CAAnimation?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        group.opacity = 0
+        group.removeAllAnimations()
+        if let animation { group.add(animation, forKey: "direction") }
+        CATransaction.commit()
     }
 
     // One gradient spreads the edge light inward. Its mask softens both ends

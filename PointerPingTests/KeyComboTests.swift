@@ -4,6 +4,15 @@ import SwiftUI
 import XCTest
 
 final class KeyComboTests: XCTestCase {
+    func testLocateUsesCAndRecognizesThePreviousNumberRowShortcut() {
+        let current = KeyCombo(keyCode: UInt16(kVK_ANSI_C), flags: [.control, .command])
+        let previous = KeyCombo(keyCode: UInt16(kVK_ANSI_0), flags: [.control, .command])
+        XCTAssertEqual(PointerAction.locate.defaultCombo, current)
+        XCTAssertEqual(KeyCombo.legacyLocate, previous)
+        XCTAssertEqual(previous.label, "⌃⌘0")
+        XCTAssertEqual(Preferences.legacy.shortcuts[.locate], previous)
+    }
+
     func testRecordedFlagsNormalizeToCarbonAndRoundTrip() throws {
         let recorded = KeyCombo(keyCode: UInt16(kVK_ANSI_K),
                                 flags: [.capsLock, .command, .option, .shift, .control, .numericPad, .function])
@@ -57,7 +66,7 @@ final class KeyComboTests: XCTestCase {
 
     func testMenuShortcutsUseConfiguredModifiersAndNativeKeys() throws {
         let actions = (1...9).map(PointerAction.jump) + [.locate, .goBack]
-        for (action, key) in zip(actions, "1234567890`") {
+        for (action, key) in zip(actions, "123456789c`") {
             let shortcut = try XCTUnwrap(action.defaultCombo?.menuShortcut)
             XCTAssertEqual(shortcut.key.character, key)
             XCTAssertEqual(shortcut.modifiers, [.control, .command])

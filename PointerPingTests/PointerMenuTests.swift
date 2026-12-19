@@ -146,7 +146,7 @@ final class PointerMenuTests: XCTestCase {
         state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
         await Task.yield()
         XCTAssertEqual(try item("跳到 10 号屏", in: menu).keyEquivalent, "p")
-        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "0")
+        XCTAssertEqual(try item("找到鼠标", in: menu).keyEquivalent, "c")
     }
 
     @MainActor
@@ -162,16 +162,54 @@ final class PointerMenuTests: XCTestCase {
         state.record(.jump(10))
         state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
         let menu = try makeMenu(state)
-        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "4")
+        XCTAssertEqual(try item("找到鼠标", in: menu).keyEquivalent, "4")
         XCTAssertTrue(try item("跳到 4 号屏", in: menu).keyEquivalent.isEmpty)
         XCTAssertEqual(try item("跳到 10 号屏", in: menu).keyEquivalent, "p")
 
         XCTAssertTrue(state.restoreDefaultShortcuts())
         await Task.yield()
-        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "0")
+        XCTAssertEqual(try item("找到鼠标", in: menu).keyEquivalent, "c")
         XCTAssertEqual(try item("跳到 4 号屏", in: menu).keyEquivalent, "4")
         XCTAssertTrue(try item("跳到 5 号屏", in: menu).keyEquivalent.isEmpty)
         XCTAssertTrue(try item("跳到 10 号屏", in: menu).keyEquivalent.isEmpty)
+    }
+
+    @MainActor
+    func testLegacyLocateMenuKeepsZeroUntilSingleResetAndHidesEquivalentWhileRecording() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        try PreferenceStore(defaults: defaults).save(.legacy)
+        let state = try makeModel(FakeHotKeyBackend())
+        state.start { _, _ in }
+        defer { state.stop() }
+        let menu = try makeMenu(state)
+        let title = PointerAction.locate.title(for: .center)
+        XCTAssertEqual(try item(title, in: menu).keyEquivalent, "0")
+        state.record(.goBack)
+        await Task.yield()
+        XCTAssertTrue(try item(title, in: menu).keyEquivalent.isEmpty)
+        XCTAssertTrue(state.restoreDefaultShortcut(.locate))
+        await Task.yield()
+        XCTAssertEqual(try item(title, in: menu).keyEquivalent, "c")
+        XCTAssertEqual(try item(title, in: menu).keyEquivalentModifierMask, [.control, .command])
+    }
+
+    @MainActor
+    func testUnavailableDefaultLocateDoesNotClaimAnotherKeyAndMenuClickStillWorks() async throws {
+        let backend = FakeHotKeyBackend()
+        backend.unavailable.insert(try XCTUnwrap(PointerAction.locate.defaultCombo))
+        let state = try makeModel(backend)
+        var clicks: [PointerAction] = []
+        state.start { action, _ in clicks.append(action) }
+        defer { state.stop() }
+        let menu = try makeMenu(state)
+        let locate = try item("找到鼠标", in: menu)
+        XCTAssertTrue(locate.title.contains("⌃⌘C 注册失败"))
+        XCTAssertTrue(locate.keyEquivalent.isEmpty)
+        XCTAssertEqual(backend.active.count, 4)
+        XCTAssertNil(backend.active[.legacyLocate])
+        try await click("找到鼠标", in: menu)
+        XCTAssertEqual(clicks, [.locate])
+        XCTAssertEqual(state.preferences, Preferences())
     }
 
     @MainActor
@@ -183,9 +221,9 @@ final class PointerMenuTests: XCTestCase {
         let entries = menu.items.filter { !$0.isSeparatorItem }
         XCTAssertEqual(entries.map(\.title), [
             "PointerPing", "跳到 1 号屏 · 内建显示器", "跳到 2 号屏 · Monitor 2", "跳到 3 号屏 · Monitor 3",
-            "原地定位", "返回上次位置", "设置…", "暂停快捷键", "退出 PointerPing"
+            "找到鼠标", "返回上次位置", "设置…", "暂停快捷键", "退出 PointerPing"
         ])
-        for (command, key) in zip(entries.dropFirst(), ["1", "2", "3", "0", "\u{60}"]) {
+        for (command, key) in zip(entries.dropFirst(), ["1", "2", "3", "c", "\u{60}"]) {
             XCTAssertEqual(command.keyEquivalent, key)
             XCTAssertEqual(command.keyEquivalentModifierMask, [.control, .command])
         }
@@ -210,22 +248,22 @@ final class PointerMenuTests: XCTestCase {
         state.record(.locate)
         state.captureKey(UInt16(kVK_ANSI_P), flags: [])
         XCTAssertNotNil(state.shortcutError)
-        XCTAssertEqual(state.shortcut(for: .locate), "⌃⌘0")
+        XCTAssertEqual(state.shortcut(for: .locate), "⌃⌘C")
         state.record(.locate)
         state.captureKey(UInt16(kVK_ANSI_P), flags: [.option, .command])
         await Task.yield()
-        let locate = try item("原地定位", in: menu)
+        let locate = try item("找到鼠标", in: menu)
         XCTAssertEqual(locate.keyEquivalent, "p")
         XCTAssertEqual(locate.keyEquivalentModifierMask, [.option, .command])
         try await click("暂停快捷键", in: menu)
         XCTAssertTrue(backend.active.isEmpty)
-        XCTAssertTrue(try item("原地定位", in: menu).keyEquivalent.isEmpty)
+        XCTAssertTrue(try item("找到鼠标", in: menu).keyEquivalent.isEmpty)
         XCTAssertTrue(try item("跳到 3", in: menu).keyEquivalent.isEmpty)
         try await click("跳到 3", in: menu)
-        try await click("原地定位", in: menu)
+        try await click("找到鼠标", in: menu)
         XCTAssertEqual(clicks, [.jump(3), .locate])
         try await click("恢复快捷键", in: menu)
-        XCTAssertEqual(try item("原地定位", in: menu).keyEquivalent, "p")
+        XCTAssertEqual(try item("找到鼠标", in: menu).keyEquivalent, "p")
         XCTAssertEqual(backend.active.count, 5)
     }
 
@@ -285,7 +323,7 @@ final class PointerMenuTests: XCTestCase {
         state.record(.locate)
         state.captureKey(UInt16(kVK_ANSI_Keypad0), flags: [.control, .command, .numericPad])
         await Task.yield()
-        let command = try item("原地定位", in: menu)
+        let command = try item("找到鼠标", in: menu)
         XCTAssertTrue(command.isEnabled)
         XCTAssertTrue(command.title.contains("⌃⌘小键盘 0"))
         XCTAssertTrue(command.keyEquivalent.isEmpty)
@@ -376,7 +414,7 @@ final class PointerMenuTests: XCTestCase {
         try press(.jump(3))
         await Task.yield()
         XCTAssertTrue(try item("返回", in: menu).isEnabled)
-        try await click("原地定位", in: menu)
+        try await click("找到鼠标", in: menu)
         XCTAssertEqual(moves.count, 1)
         try await click("返回", in: menu)
         XCTAssertEqual(cursor, origin)

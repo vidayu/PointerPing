@@ -36,6 +36,7 @@ class FeedbackPanel: OverlayPanel {
     private let notice = NoticeView()
     private var sequence = FeedbackSequence()
     private var dismissal: Task<Void, Never>?
+    private(set) var isLocating = false
     private(set) var directionPanels: [DirectionPanel] = []
 
     override init(diameter: CGFloat = 192, center: CGPoint? = nil) {
@@ -51,39 +52,43 @@ class FeedbackPanel: OverlayPanel {
     }
 
     func dismiss() {
-        guard dismissal != nil else { return }
+        guard isLocating || dismissal != nil else { return }
         present(.none)
     }
 
-    func present(_ feedback: PointerFeedback, pointer: CGPoint? = nil, directions: [DirectionHint] = []) {
+    func present(_ feedback: PointerFeedback, pointer: CGPoint? = nil, directions: [DirectionHint] = [],
+                 pendingHold: Bool = false) {
         let token = sequence.advance()
         dismissal?.cancel()
         dismissal = nil
+        isLocating = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        contentView?.layer?.removeAnimation(forKey: "release")
         highlight.stop()
         notice.layer?.removeAllAnimations()
         notice.isHidden = true
-        if isVisible { orderOut(nil) }
-        // Share the pulse's dismissal token. A silent action also clears every arrow.
-        for panel in directionPanels { panel.orderOut(nil) }
+        for panel in directionPanels { panel.dismiss() }
         directionPanels.removeAll()
 
         let duration: TimeInterval
         switch feedback {
         case .none:
+            if isVisible { orderOut(nil) }
             return
         case .highlight(let center, let preferences, let intent):
+            isLocating = intent == .locate
             let timing = preferences.timing(for: intent)
             duration = timing.duration
             let size = highlight.layer.bounds.size
             let origin = CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2)
             setFrame(CGRect(origin: origin, size: size), display: false)
             let localCenter = CGPoint(x: center.x - frame.minX, y: center.y - frame.minY)
-            highlight.play(preferences, timing: timing, at: localCenter, scale: backingScaleFactor)
+            highlight.play(preferences, timing: timing, at: localCenter, scale: backingScaleFactor,
+                           pendingHold: isLocating && pendingHold)
             for hint in directions where intent == .locate {
-                let arrow = DirectionPanel(hint: hint, preferences: preferences)
+                let arrow = DirectionPanel(hint: hint, preferences: preferences, awaitingRelease: pendingHold)
                 directionPanels.append(arrow)
                 showOverlay(arrow)
             }
@@ -91,7 +96,10 @@ class FeedbackPanel: OverlayPanel {
             let point = pointer ?? NSEvent.mouseLocation
             let screens = NSScreen.screens
             guard let screen = screens.first(where: { NSMouseInRect(point, $0.frame, false) })
-                    ?? screens.first else { return }
+                    ?? screens.first else {
+                if isVisible { orderOut(nil) }
+                return
+            }
             duration = 1.6
             let frame = notice.prepare(text: text, in: screen.visibleFrame)
             setFrame(frame, display: false)
@@ -105,13 +113,49 @@ class FeedbackPanel: OverlayPanel {
             fade.fillMode = .forwards
             notice.layer?.add(fade, forKey: "notice")
         }
-        showOverlay(self)
+        // Replacing a pulse on the same screen must not order the window out and back in.
+        if !isVisible { showOverlay(self) }
+        // The presenter owns all deadlines for shortcut locates, including short taps.
+        if isLocating && pendingHold { return }
 
         dismissal = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             guard let self, sequence.isCurrent(token) else { return }
             dismiss()
         }
+    }
+
+    func finishTap(elapsed: TimeInterval) {
+        guard isLocating else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        highlight.finishTap(elapsed: elapsed)
+        for arrow in directionPanels { arrow.finishTap(elapsed: elapsed) }
+    }
+
+    func hold(elapsed: TimeInterval) {
+        guard isLocating else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlight.hold(elapsed: elapsed)
+        CATransaction.commit()
+    }
+
+    func fadeOut(duration: TimeInterval) {
+        guard isLocating else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        // Fade the container so an in-flight contraction can finish without snapping.
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = duration
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        contentView?.layer?.add(fade, forKey: "release")
+        for arrow in directionPanels { arrow.fadeOut(duration: duration) }
     }
 }
 

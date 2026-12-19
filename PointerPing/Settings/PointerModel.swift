@@ -30,6 +30,9 @@ final class PointerModel: ObservableObject {
     private let displays: DisplayBindingStore
     private let currentScreens: @MainActor () -> [DisplaySnapshot]?
     private var onAction: ((PointerAction, ActionSource) -> Void)?
+    private var onLocateRelease: (() -> Void)?
+    private var onLocateCancel: (() -> Void)?
+    private var locatePressed = false
 
     init(defaults: UserDefaults = .standard, hotKeys: GlobalHotKeys = GlobalHotKeys(),
          currentScreens: @escaping @MainActor () -> [DisplaySnapshot]? = { SystemDisplays.read()?.screens }) {
@@ -37,14 +40,18 @@ final class PointerModel: ObservableObject {
         self.currentScreens = currentScreens
         store = PreferenceStore(defaults: defaults)
         displays = DisplayBindingStore(defaults: defaults)
-        if let saved = try? displays.load() {
+        let saved = try? displays.load()
+        if let saved {
             shortcutActions = PointerAction.shortcutActions(for: saved)
         }
         do {
-            preferences = try store.load()
+            preferences = try store.load(persistInitial: true)
+            if saved == nil {
+                storageError = "无法读取屏幕绑定，已保留原数据。"
+            }
         } catch {
-            preferences = Preferences()
-            storageError = "无法读取偏好，暂用默认值。修改设置后将保存新的偏好。"
+            preferences = .legacy
+            storageError = "无法读写偏好，暂用旧版默认值。修改设置后将保存新的偏好。"
         }
     }
 
@@ -67,7 +74,18 @@ final class PointerModel: ObservableObject {
         }
     }
 
+    // A user can explicitly replace an unreadable record. If a different copy
+    // has since repaired it or changed a shortcut, keep that newer record.
+    private var preferencesChangedOnDisk: Bool {
+        guard let latest = try? store.load() else { return false }
+        return latest != preferences
+    }
+
     private func save(_ updated: Preferences, failure: String) {
+        guard !preferencesChangedOnDisk else {
+            storageError = "偏好已变化，请重新打开 PointerPing 后再试。"
+            return
+        }
         do {
             try store.save(updated)
             if preferences.jumpDestination != updated.jumpDestination && updated.jumpDestination == .center {
@@ -91,6 +109,7 @@ final class PointerModel: ObservableObject {
     func trigger(_ action: PointerAction) {
         // Pausing releases global bindings, but menu commands and previews remain available.
         if recording != nil { cancelRecording() }
+        locatePressed = false
         onAction?(action, .interface)
     }
 
@@ -118,9 +137,36 @@ final class PointerModel: ObservableObject {
         preferences.shortcuts.contains { $0.key.defaultCombo != $0.value }
     }
 
+    func canRestoreShortcut(_ action: PointerAction) -> Bool {
+        shortcutActions.contains(action) && shortcutCombo(for: action) != action.defaultCombo
+    }
+
+    // A saved shortcut still belongs to its action if registration failed or its display is offline.
+    private func canAssign(_ combo: KeyCombo, to action: PointerAction) -> Bool {
+        let owner = preferences.shortcuts.first { $0.key != action && $0.value == combo }?.key
+            ?? shortcutActions.first { $0 != action && shortcutCombo(for: $0) == combo }
+        guard let owner else { return true }
+        shortcutError = "\(combo.label) 已用于“\(owner.title(for: jumpDestination))”，原快捷键未变。"
+        return false
+    }
+
+    @discardableResult
+    func restoreDefaultShortcut(_ action: PointerAction) -> Bool {
+        guard canRestoreShortcut(action) else { return false }
+        cancelLocate()
+        cancelRecording()
+        let target = action.defaultCombo
+        if let target, !canAssign(target, to: action) { return false }
+        var updated = preferences
+        // Only the original five bindings are stored. Extra digits are automatic again.
+        updated.shortcuts[action] = PointerAction.defaults.contains(action) ? target : nil
+        return restore(updated, changes: [(action, target)])
+    }
+
     @discardableResult
     func restoreDefaultShortcuts() -> Bool {
         guard hasCustomShortcuts else { return false }
+        cancelLocate()
         cancelRecording()
         var updated = preferences
         updated.shortcuts = Preferences().shortcuts
@@ -128,6 +174,10 @@ final class PointerModel: ObservableObject {
         // Leave unaffected keys alone, including any pre-existing OS conflicts.
         let changes = shortcutActions.filter { candidate(for: $0) != $0.defaultCombo }
             .map { (action: $0, combo: $0.defaultCombo) }
+        return restore(updated, changes: changes)
+    }
+
+    private func restore(_ updated: Preferences, changes: [(action: PointerAction, combo: KeyCombo?)]) -> Bool {
         let active = onAction != nil && !isPaused
         do {
             guard try store.load() == preferences else {
@@ -139,7 +189,7 @@ final class PointerModel: ObservableObject {
                     try hotKeys.replaceBatch(changes)
                 } else if isPaused {
                     for (_, combo) in changes {
-                        if let combo, hotKeys.probe(combo) != 0 {
+                        if let combo, probeWhilePaused(combo) != 0 {
                             throw GlobalHotKeys.BatchFailure(combo: combo)
                         }
                     }
@@ -151,6 +201,8 @@ final class PointerModel: ObservableObject {
                 statuses[action] = active && combo != nil ? 0 : nil
             }
             registration = statuses
+            // A single reset can free a different display's automatic digit.
+            syncRegistrations()
             storageError = nil
             return true
         } catch let failure as GlobalHotKeys.BatchFailure {
@@ -238,9 +290,18 @@ final class PointerModel: ObservableObject {
 
     private enum RemovalError: Error { case shortcutInUse }
 
-    func start(onPress: @escaping (PointerAction, ActionSource) -> Void) {
+    func start(onPress: @escaping (PointerAction, ActionSource) -> Void,
+               onLocateRelease: (() -> Void)? = nil, onLocateCancel: (() -> Void)? = nil) {
         onAction = onPress
+        self.onLocateRelease = onLocateRelease
+        self.onLocateCancel = onLocateCancel
         register()
+    }
+
+    // Disassociate feedback without rearming a key the user is still holding.
+    func cancelLocate() {
+        locatePressed = false
+        onLocateCancel?()
     }
 
     private func register() {
@@ -252,8 +313,13 @@ final class PointerModel: ObservableObject {
             if recording != nil {
                 if let combo = shortcutCombo(for: action) { capture(combo) }
             } else {
+                locatePressed = action == .locate
                 onAction?(action, .shortcut)
             }
+        } onRelease: { [weak self] action in
+            guard let self, action == .locate, locatePressed else { return }
+            locatePressed = false
+            onLocateRelease?()
         }
     }
 
@@ -263,6 +329,11 @@ final class PointerModel: ObservableObject {
             hotKeys.remove(action)
             registration[action] = nil
         }
+        // A previously rejected digit may have been registered for a different
+        // action since then. Drop its stale error so it can return when freed.
+        for (action, code) in registration where code != 0 && candidate(for: action) == nil {
+            registration[action] = nil
+        }
         guard onAction != nil, !isPaused else { return }
         for action in shortcutActions where registration[action] == nil {
             guard let combo = candidate(for: action) else { continue }
@@ -270,7 +341,14 @@ final class PointerModel: ObservableObject {
         }
     }
 
+    private func probeWhilePaused(_ combo: KeyCombo) -> OSStatus {
+        let status = hotKeys.probe(combo)
+        pauseWarning = hotKeys.hasPendingRemovals ? "部分按键未能释放，恢复时将重试" : nil
+        return status
+    }
+
     func togglePause() {
+        cancelLocate()
         cancelRecording()
         isPaused.toggle()
         if isPaused {
@@ -285,19 +363,24 @@ final class PointerModel: ObservableObject {
     }
 
     func stop() {
+        cancelLocate()
         cancelRecording()
         hotKeys.stop()
         onAction = nil
+        onLocateRelease = nil
+        onLocateCancel = nil
         actions = PointerActions()
     }
 
     func resetInput() {
+        cancelLocate()
         cancelRecording()
         hotKeys.resetPressedKeys()
     }
 
     func record(_ action: PointerAction) {
         guard shortcutActions.contains(action) else { return }
+        cancelLocate()
         shortcutError = nil
         recording = action
     }
@@ -318,15 +401,16 @@ final class PointerModel: ObservableObject {
             shortcutError = "请使用 ⌃、⌥ 或 ⌘ 加其他键，或使用功能键。"
             return
         }
-        if let other = shortcutActions.first(where: { $0 != action && shortcutCombo(for: $0) == combo }) {
-            shortcutError = "\(combo.label) 已用于“\(other.title(for: jumpDestination))”，原快捷键未变。"
+        guard canAssign(combo, to: action) else { return }
+        guard !preferencesChangedOnDisk else {
+            shortcutError = "偏好已变化，请重新打开 PointerPing 后再试。"
             return
         }
         var updated = preferences
         updated.shortcuts[action] = combo
         do {
             try store.save(updated) {
-                let code = isPaused ? hotKeys.probe(combo) : hotKeys.replace(action, with: combo)
+                let code = isPaused ? probeWhilePaused(combo) : hotKeys.replace(action, with: combo)
                 guard code == 0 else { throw RegistrationFailure(code: code) }
             }
             preferences = updated
