@@ -8,11 +8,11 @@
 
 ![Three-display example. A ring highlights the pointer on the center display. The arrows on the displays to either side point toward it.](./assets/locate.svg)
 
-Tap the Locate shortcut and a soft ring draws your eye to the pointer. If you’re looking at a different display, an arrow at the edge shows you where to look. You can click and scroll through the highlight.
+Tap <kbd>⌃⌘C</kbd> to highlight the pointer with a soft ring. Hold the shortcut while you look across your displays and follow the arrows at the edges. You can click and scroll through the highlight.
 
-> **[Download v0.2.0](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0)** · [All releases](https://github.com/vidayu/PointerPing/releases)
+> **[Download v0.2.1 (DMG)](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg)** · [SHA-256](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg.sha256) · [Release notes](https://github.com/vidayu/PointerPing/releases/tag/v0.2.1) · [All releases](https://github.com/vidayu/PointerPing/releases)
 >
-> **v0.2.1 source build** uses <kbd>⌃⌘C</kbd> on fresh installs and lets you hold the shortcut to keep the highlight visible. Upgrades keep your existing shortcuts. To try the new one, choose **Settings → Shortcuts → Locate** (设置 → 快捷键 → 找到鼠标) and click **恢复为 ⌃⌘C**. The stable download above still defaults to <kbd>⌃⌘0</kbd>.
+> **Upgrading?** Your shortcuts stay the same, including the previous default <kbd>⌃⌘0</kbd>. To switch to the new one-handed shortcut, go to **Settings → Shortcuts → Locate** (设置 → 快捷键 → 找到鼠标) and click **恢复为 ⌃⌘C**. You can also hold your existing Locate shortcut to keep the highlight visible.
 
 ## Install
 
@@ -20,19 +20,19 @@ Requires **macOS 14 or later**. The DMG includes Apple Silicon and Intel builds.
 
 This release uses ad hoc signing and has not been notarized by Apple. macOS may block the first launch. Check that you trust the source and read [Apple’s guidance on opening apps safely](https://support.apple.com/en-us/102445).
 
-1. Download the [v0.2.0 DMG](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg) and its [SHA-256 checksum](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg.sha256) to the same folder.
+1. Download the [v0.2.1 DMG](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg) and its [SHA-256 checksum](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg.sha256) to the same folder.
 2. Open Terminal in that folder and run the command below. Proceed only if it prints `OK`.
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.1.dmg.sha256
    ```
 
-3. Quit any running copy of PointerPing from the menu bar. Open the DMG, drag **PointerPing** into **Applications**, eject the DMG, then launch the app from Applications.
-4. Look for the pointer icon in the menu bar. Press <kbd>⌃⌘0</kbd> to try it.
+3. Quit any running copy of PointerPing from the menu bar. Open the DMG and drag **PointerPing** into **Applications**. If upgrading, choose **Replace**. Eject the DMG and launch the app from Applications.
+4. On a fresh install, press <kbd>⌃⌘C</kbd> (Control + Command + C) to find the pointer. After an upgrade, use your existing shortcut. Click the pointer icon in the menu bar to see the shortcut next to **Locate** (找到鼠标).
 
 ## Default shortcuts
 
-<kbd>⌃</kbd> means Control and <kbd>⌘</kbd> means Command. The table shows the v0.2.1 source build. Holding Jump or Go Back triggers it once.
+<kbd>⌃</kbd> means Control and <kbd>⌘</kbd> means Command. Holding Jump or Go Back triggers it once.
 
 | Action | Shortcut | What happens |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 The [packaging script](./scripts/build-dmg.sh) writes a universal DMG and SHA-256 checksum to `.build/releases/`. It runs locally, uploads nothing, and refuses to overwrite existing output.
 
 ```sh
-./scripts/build-dmg.sh 0.2.1-local.1
+./scripts/build-dmg.sh 0.2.1
 ```
 
 Debug symbols stay on the build machine. The script runs [privacy checks](./scripts/check-dmg-privacy.py) on the staged files, the DMG, and the uncompressed image. Packaging stops if a check fails or detects local build paths or debug files.

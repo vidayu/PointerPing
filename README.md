@@ -8,11 +8,11 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 
 ![三屏定位示意图。指针在中屏，左右两屏边缘的箭头都指向中屏。](./assets/locate.svg)
 
-轻按定位快捷键，指针周围会亮起一圈柔光。如果你正在看另一块屏幕，沿着屏幕边缘的箭头就能找到指针。高亮期间可以照常点击和滚动。
+轻按 <kbd>⌃⌘C</kbd>，指针周围会亮起一圈柔光。需要转头看另一块屏幕时，按住快捷键，沿着屏幕边缘的箭头就能找到指针。高亮期间可以照常点击和滚动。
 
-> **[下载 v0.2.0 正式版](https://github.com/vidayu/PointerPing/releases/tag/v0.2.0)** · [全部版本](https://github.com/vidayu/PointerPing/releases)
+> **[下载 v0.2.1 正式版（DMG）](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg)** · [SHA-256](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg.sha256) · [更新说明](https://github.com/vidayu/PointerPing/releases/tag/v0.2.1) · [全部版本](https://github.com/vidayu/PointerPing/releases)
 >
-> **v0.2.1 源码试用版** 新装默认用 <kbd>⌃⌘C</kbd>，支持按住持续显示。升级保留已有快捷键。想试用新键，在「设置 → 快捷键 → 找到鼠标」点「恢复为 ⌃⌘C」即可。上方正式版仍用 <kbd>⌃⌘0</kbd>。
+> **从旧版升级**　原有快捷键会保留，包括旧版默认的 <kbd>⌃⌘0</kbd>。要换成新的单手组合，请在「设置 → 快捷键 → 找到鼠标」点「恢复为 ⌃⌘C」。原有定位键也支持长按。
 
 ## 安装
 
@@ -20,19 +20,19 @@ PointerPing 是一款 macOS 菜单栏工具，用快捷键就能找到鼠标指�
 
 本版使用本地签名（ad hoc），未经 Apple 公证。macOS 可能阻止首次打开。请先确认来源可信，并参考 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
 
-1. 下载 [v0.2.0 安装包](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg) 和 [SHA-256 校验文件](https://github.com/vidayu/PointerPing/releases/download/v0.2.0/PointerPing-0.2.0.dmg.sha256)，放在同一目录。
+1. 下载 [v0.2.1 安装包](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg) 和 [SHA-256 校验文件](https://github.com/vidayu/PointerPing/releases/download/v0.2.1/PointerPing-0.2.1.dmg.sha256)，放在同一目录。
 2. 在该目录打开终端，运行以下命令。确认结果为 `OK` 后再安装。
 
    ```sh
-   shasum -a 256 -c PointerPing-0.2.0.dmg.sha256
+   shasum -a 256 -c PointerPing-0.2.1.dmg.sha256
    ```
 
-3. 如果已在运行 PointerPing，先从菜单栏退出。打开 DMG，将 **PointerPing** 拖入「应用程序」，推出 DMG 后从「应用程序」启动。
-4. 在菜单栏找到指针图标，按 <kbd>⌃⌘0</kbd> 试一次原地定位。
+3. 如果已在运行 PointerPing，先从菜单栏退出。打开 DMG，将 **PointerPing** 拖入「应用程序」，升级时选择替换。推出 DMG 后从「应用程序」启动。
+4. 首次安装请按 <kbd>⌃⌘C</kbd>（Control + Command + C）定位。升级后请用原来的快捷键，点菜单栏的指针图标即可查看「找到鼠标」当前的键位。
 
 ## 默认快捷键
 
-<kbd>⌃</kbd> 是 Control，<kbd>⌘</kbd> 是 Command。下表对应 v0.2.1 源码版。按住跳屏或返回键只执行一次。
+<kbd>⌃</kbd> 是 Control，<kbd>⌘</kbd> 是 Command。按住跳屏或返回键只执行一次。
 
 | 操作 | 快捷键 | 效果 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ xcodebuild test -project PointerPing.xcodeproj -scheme PointerPing \
 [打包脚本](./scripts/build-dmg.sh) 在 `.build/releases/` 下生成通用 DMG 和 SHA-256 校验文件。以下命令仅在本地打包，不会上传文件或覆盖同名产物。
 
 ```sh
-./scripts/build-dmg.sh 0.2.1-local.1
+./scripts/build-dmg.sh 0.2.1
 ```
 
 脚本将调试符号留在本地，并对待打包文件、DMG 和解压后的映像执行[隐私检查](./scripts/check-dmg-privacy.py)。发现本机路径、调试文件或检查失败时会停止打包。
